@@ -12,9 +12,13 @@
 
     <artifactId>core-ledger-service</artifactId>
     <name>core-ledger-service</name>
-    <description>Core Ledger &amp; Transaction Service</description>
+    <description>Core Double-Entry Ledger, Account &amp; Transaction Service</description>
 
     <dependencies>
+        <dependency>
+            <groupId>com.minibanking</groupId>
+            <artifactId>common-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
@@ -30,6 +34,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
