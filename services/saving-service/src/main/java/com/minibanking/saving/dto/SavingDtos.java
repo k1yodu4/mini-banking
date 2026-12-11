@@ -1,6 +1,5 @@
 package com.minibanking.saving.dto;
 
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -24,16 +23,12 @@ public final class SavingDtos {
         private Long productId;
 
         @NotNull(message = "Số tiền gửi tiết kiệm không được để trống")
-        @DecimalMin(value = "100000.0000", message = "Số tiền gửi tiết kiệm tối thiểu là 100,000 VND")
         private BigDecimal principalAmount;
     }
 
     @Data
     public static class SettleSavingRequest {
-        // Optional destination payment account; defaults to original sourcePaymentAccountId
         private Long destinationPaymentAccountId;
-
-        // Allows testing/demonstrating full maturity interest payout immediately in Lab environment
         private boolean simulateMaturity = true;
     }
 
@@ -43,6 +38,7 @@ public final class SavingDtos {
     @AllArgsConstructor
     public static class InternalOpenLedgerReq {
         private UUID userId;
+        private UUID customerId;
         private Long sourcePaymentAccountId;
         private String accountName;
         private BigDecimal principalAmount;
@@ -73,6 +69,7 @@ public final class SavingDtos {
         private BigDecimal principalAmount;
         private BigDecimal interestAmount;
         private String depositNumber;
+        private String stepUpJti;
     }
 
     @Data

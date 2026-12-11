@@ -1,18 +1,20 @@
 package com.minibanking.ledger.service;
 
 import com.minibanking.common.audit.AuditClient;
+import com.minibanking.common.dto.CustomerSummaryDto;
 import com.minibanking.common.dto.PageResponse;
 import com.minibanking.common.exception.BusinessException;
+import com.minibanking.common.security.JwtClaims;
 import com.minibanking.common.security.JwtUtil;
 import com.minibanking.common.security.SecurityContext;
 import com.minibanking.common.security.UserPrincipal;
 import com.minibanking.ledger.dto.LedgerDtos.*;
 import com.minibanking.ledger.entity.*;
-import com.minibanking.ledger.repository.AccountRepository;
-import com.minibanking.ledger.repository.LedgerEntryRepository;
-import com.minibanking.ledger.repository.TransactionRepository;
+import com.minibanking.ledger.repository.*;
+import com.minibanking.ledger.service.LedgerPostingEngine.PostedResult;
 import com.minibanking.ledger.service.LedgerPostingEngine.PostingLeg;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -28,68 +30,240 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 @Service
 public class AccountLedgerService {
 
     private final AccountRepository accountRepository;
+    private final AccountOpeningRequestRepository requestRepository;
+    private final AdjustmentRequestRepository adjustmentRepository;
+    private final ConsumedStepUpTokenRepository stepUpTokenRepository;
     private final TransactionRepository transactionRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final LedgerPostingEngine postingEngine;
     private final IdempotencyService idempotencyService;
+    private final CustomerDirectoryClient customerClient;
     private final JwtUtil jwtUtil;
     private final AuditClient auditClient;
 
     public AccountLedgerService(AccountRepository accountRepository,
+                                AccountOpeningRequestRepository requestRepository,
+                                AdjustmentRequestRepository adjustmentRepository,
+                                ConsumedStepUpTokenRepository stepUpTokenRepository,
                                 TransactionRepository transactionRepository,
                                 LedgerEntryRepository ledgerEntryRepository,
                                 LedgerPostingEngine postingEngine,
                                 IdempotencyService idempotencyService,
+                                CustomerDirectoryClient customerClient,
                                 JwtUtil jwtUtil,
                                 AuditClient auditClient) {
         this.accountRepository = accountRepository;
+        this.requestRepository = requestRepository;
+        this.adjustmentRepository = adjustmentRepository;
+        this.stepUpTokenRepository = stepUpTokenRepository;
         this.transactionRepository = transactionRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.postingEngine = postingEngine;
         this.idempotencyService = idempotencyService;
+        this.customerClient = customerClient;
         this.jwtUtil = jwtUtil;
         this.auditClient = auditClient;
     }
 
+    // =========================================================================
+    // Issues 1 & 2: Account Opening Request & Admin Approval Workflow
+    // =========================================================================
+
     @Transactional
-    public Account openPaymentAccount(OpenPaymentAccountRequest req) {
+    public AccountOpeningRequestDto submitAccountOpeningRequest(SubmitAccountOpeningRequest req) {
         UserPrincipal principal = SecurityContext.requireAuthenticated();
-        UUID ownerId = principal.isAdmin() && req.getUserId() != null ? req.getUserId() : principal.getUserId();
+        CustomerSummaryDto cust = resolveRequiredCustomerProfile(principal.getUserId(), principal.getCustomerId());
+        AccountType requestedType = (req != null && req.getRequestedAccountType() != null)
+                ? req.getRequestedAccountType()
+                : AccountType.PAYMENT;
 
-        String normalizedName = normalizeAccountName(req.getAccountName());
-        Account account = Account.builder()
-                .accountNumber(generateUniqueAccountNumber("1902"))
-                .userId(ownerId)
-                .accountName(normalizedName)
-                .accountType(AccountType.PAYMENT)
-                .normalBalance(NormalBalance.CREDIT)
-                .status(AccountStatus.ACTIVE)
-                .balance(BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP))
-                .currency("VND")
-                .build();
-        account = accountRepository.save(account);
-
-        auditClient.logAction("ACCOUNT_OPENED", "ACCOUNT", account.getAccountNumber(),
-                null, account, "Mở tài khoản thanh toán " + account.getAccountNumber());
-        return account;
-    }
-
-    public List<Account> listAccounts(boolean includeSystem) {
-        UserPrincipal principal = SecurityContext.requireAuthenticated();
-        if (principal.isAdmin()) {
-            return includeSystem
-                    ? accountRepository.findAllByOrderByIdAsc()
-                    : accountRepository.findByAccountTypeNotOrderByIdDesc(AccountType.SYSTEM);
+        if (requestedType != AccountType.PAYMENT) {
+            throw BusinessException.badRequest("INVALID_REQUEST_TYPE",
+                    "Yêu cầu mở tài khoản chuẩn chỉ áp dụng cho Tài khoản Thanh toán (PAYMENT). Sổ tiết kiệm mở tại mục Tiết kiệm.");
         }
-        return accountRepository.findByUserIdOrderByIdAsc(principal.getUserId());
+
+        return createPendingOpeningRequestInternal(principal.getUserId(), cust, requestedType);
     }
 
-    public Account getAccountById(Long id) {
+    @Transactional
+    public AccountOpeningRequestDto internalCreateInitialRequest(InternalInitialAccountRequest req) {
+        CustomerSummaryDto cust = customerClient.findByCustomerId(req.getCustomerId());
+        AccountType type = req.getRequestedAccountType() != null ? req.getRequestedAccountType() : AccountType.PAYMENT;
+        return createPendingOpeningRequestInternal(req.getUserId(), cust, type);
+    }
+
+    private AccountOpeningRequestDto createPendingOpeningRequestInternal(
+            UUID userId, CustomerSummaryDto cust, AccountType requestedType) {
+        UUID customerId = cust != null ? cust.getId() : null;
+        if (customerId == null) {
+            throw BusinessException.badRequest("KYC_PROFILE_REQUIRED",
+                    "Vui lòng hoàn tất hồ sơ định danh khách hàng (KYC) trước khi gửi yêu cầu mở tài khoản");
+        }
+
+        // Pre-check 1: Does customer already have an ACTIVE or FROZEN PAYMENT account?
+        if (accountRepository.existsByCustomerIdAndAccountTypeAndStatusIn(
+                customerId, requestedType, List.of(AccountStatus.ACTIVE, AccountStatus.FROZEN))) {
+            throw BusinessException.conflict("ACCOUNT_ALREADY_EXISTS", "Tài khoản đã tồn tại");
+        }
+
+        // Pre-check 2: Does customer already have a PENDING request?
+        if (requestRepository.existsByCustomerIdAndRequestedAccountTypeAndStatus(customerId, requestedType, "PENDING")) {
+            throw BusinessException.conflict("REQUEST_ALREADY_PENDING", "Yêu cầu đang chờ duyệt");
+        }
+
+        try {
+            AccountOpeningRequest entity = AccountOpeningRequest.builder()
+                    .userId(userId)
+                    .customerId(customerId)
+                    .requestedAccountType(requestedType)
+                    .status("PENDING")
+                    .requestedAt(Instant.now())
+                    .build();
+            entity = requestRepository.saveAndFlush(entity);
+
+            auditClient.logAction("ACCOUNT_REQUEST_SUBMITTED", "ACCOUNT_REQUEST", String.valueOf(entity.getId()),
+                    null, entity, "Khách hàng gửi yêu cầu mở tài khoản " + requestedType);
+            return AccountOpeningRequestDto.from(entity, cust);
+        } catch (DataIntegrityViolationException dive) {
+            // Issue 2: Atomic PostgreSQL unique index intercepted concurrent duplicate request
+            throw BusinessException.conflict("REQUEST_ALREADY_PENDING", "Yêu cầu đang chờ duyệt");
+        }
+    }
+
+    public List<AccountOpeningRequestDto> listMyAccountRequests() {
+        UserPrincipal principal = SecurityContext.requireAuthenticated();
+        List<AccountOpeningRequest> list = requestRepository.findByUserIdOrderByRequestedAtDesc(principal.getUserId());
+        CustomerSummaryDto cust = customerClient.findByUserId(principal.getUserId());
+        return list.stream().map(r -> AccountOpeningRequestDto.from(r, cust)).toList();
+    }
+
+    public List<AccountOpeningRequestDto> adminListAccountRequests(String status) {
+        // Issue 1: Strict backend permission check
+        SecurityContext.requireAdmin();
+
+        List<AccountOpeningRequest> list = (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status))
+                ? requestRepository.findByStatusOrderByRequestedAtAsc(status.trim().toUpperCase())
+                : requestRepository.findAllByOrderByRequestedAtDesc();
+
+        Map<UUID, CustomerSummaryDto> custMap = customerClient.batchByCustomerIds(
+                list.stream().map(AccountOpeningRequest::getCustomerId).toList()
+        );
+        return list.stream()
+                .map(r -> AccountOpeningRequestDto.from(r, custMap.get(r.getCustomerId())))
+                .toList();
+    }
+
+    @Transactional
+    public AccountOpeningRequestDto adminApproveAccountRequest(Long requestId) {
+        // Issue 1: Strict backend RBAC check
+        UserPrincipal admin = SecurityContext.requireAdmin();
+
+        // Issue 2: Pessimistic lock on request row so double-click / concurrent clicks cannot approve twice!
+        AccountOpeningRequest req = requestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy yêu cầu mở tài khoản"));
+
+        if (!"PENDING".equals(req.getStatus())) {
+            throw BusinessException.conflict("REQUEST_ALREADY_PROCESSED",
+                    "Yêu cầu này đã được xử lý trước đó (Trạng thái: " + req.getStatus() + ")");
+        }
+
+        if (accountRepository.existsByCustomerIdAndAccountTypeAndStatusIn(
+                req.getCustomerId(), req.getRequestedAccountType(),
+                List.of(AccountStatus.ACTIVE, AccountStatus.FROZEN))) {
+            throw BusinessException.conflict("ACCOUNT_ALREADY_EXISTS", "Tài khoản đã tồn tại");
+        }
+
+        CustomerSummaryDto cust = customerClient.findByCustomerId(req.getCustomerId());
+        String holderName = cust != null && cust.getFullName() != null
+                ? normalizeAccountName(cust.getFullName())
+                : "CUSTOMER";
+
+        Account created;
+        try {
+            created = Account.builder()
+                    .accountNumber(generateUniqueAccountNumber("1902"))
+                    .userId(req.getUserId())
+                    .customerId(req.getCustomerId())
+                    .accountName(holderName)
+                    .accountType(req.getRequestedAccountType())
+                    .normalBalance(NormalBalance.CREDIT)
+                    .status(AccountStatus.ACTIVE)
+                    .balance(BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP))
+                    .currency("VND")
+                    .build();
+            created = accountRepository.saveAndFlush(created);
+        } catch (DataIntegrityViolationException dive) {
+            throw BusinessException.conflict("ACCOUNT_ALREADY_EXISTS", "Tài khoản đã tồn tại");
+        }
+
+        req.setStatus("APPROVED");
+        req.setReviewedByUserId(admin.getUserId());
+        req.setReviewedByUsername(admin.getUsername());
+        req.setReviewedAt(Instant.now());
+        req.setCreatedAccountId(created.getId());
+        req.setCreatedAccountNumber(created.getAccountNumber());
+        requestRepository.saveAndFlush(req);
+
+        AccountOpeningRequestDto dto = AccountOpeningRequestDto.from(req, cust);
+        auditClient.logAction("ACCOUNT_REQUEST_APPROVED", "ACCOUNT_REQUEST", String.valueOf(req.getId()),
+                Map.of("status", "PENDING"), dto,
+                "Admin " + admin.getUsername() + " duyệt mở TK " + created.getAccountNumber());
+        return dto;
+    }
+
+    @Transactional
+    public AccountOpeningRequestDto adminRejectAccountRequest(Long requestId, RejectAccountOpeningRequest body) {
+        UserPrincipal admin = SecurityContext.requireAdmin();
+
+        AccountOpeningRequest req = requestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy yêu cầu mở tài khoản"));
+
+        if (!"PENDING".equals(req.getStatus())) {
+            throw BusinessException.conflict("REQUEST_ALREADY_PROCESSED",
+                    "Yêu cầu này đã được xử lý trước đó (Trạng thái: " + req.getStatus() + ")");
+        }
+
+        req.setStatus("REJECTED");
+        req.setReviewedByUserId(admin.getUserId());
+        req.setReviewedByUsername(admin.getUsername());
+        req.setReviewedAt(Instant.now());
+        req.setRejectionReason(body.getReason().trim());
+        requestRepository.saveAndFlush(req);
+
+        CustomerSummaryDto cust = customerClient.findByCustomerId(req.getCustomerId());
+        AccountOpeningRequestDto dto = AccountOpeningRequestDto.from(req, cust);
+        auditClient.logAction("ACCOUNT_REQUEST_REJECTED", "ACCOUNT_REQUEST", String.valueOf(req.getId()),
+                Map.of("status", "PENDING"), dto,
+                "Admin " + admin.getUsername() + " từ chối yêu cầu mở TK. Lý do: " + req.getRejectionReason());
+        return dto;
+    }
+
+    // =========================================================================
+    // Issues 3 & 4: Account Listing (Active Only, Soft-Close) & Master Customer Sync
+    // =========================================================================
+
+    public List<AccountDto> listAccounts(boolean includeSystem) {
+        UserPrincipal principal = SecurityContext.requireAuthenticated();
+        List<Account> raw;
+        if (principal.isAdmin()) {
+            // Issue 3: Closed accounts disappear from active management lists!
+            raw = includeSystem
+                    ? accountRepository.findByStatusNotOrderByIdAsc(AccountStatus.CLOSED)
+                    : accountRepository.findByAccountTypeNotAndStatusNotOrderByIdDesc(AccountType.SYSTEM, AccountStatus.CLOSED);
+        } else {
+            raw = accountRepository.findByUserIdAndStatusNotOrderByIdAsc(principal.getUserId(), AccountStatus.CLOSED);
+        }
+
+        return enrichAccountsWithMasterCustomer(raw);
+    }
+
+    public Account getAccountEntityWithAccessCheck(Long id) {
         UserPrincipal principal = SecurityContext.requireAuthenticated();
         Account account = accountRepository.findById(id)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản"));
@@ -99,24 +273,34 @@ public class AccountLedgerService {
         return account;
     }
 
+    public AccountDto getAccountDtoById(Long id) {
+        Account acc = getAccountEntityWithAccessCheck(id);
+        CustomerSummaryDto cust = resolveCustomerForAccount(acc);
+        return AccountDto.from(acc, cust);
+    }
+
     public AccountLookupResponse lookupByAccountNumber(String accountNumber) {
         SecurityContext.requireAuthenticated();
         Account acc = accountRepository.findByAccountNumber(accountNumber.trim())
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy số tài khoản " + accountNumber));
-        if (acc.getAccountType() == AccountType.SYSTEM) {
-            throw BusinessException.notFound("Không tìm thấy tài khoản khách hàng");
+        // Issue 3: Closed accounts disappear from lookup & cannot transact!
+        if (acc.getAccountType() == AccountType.SYSTEM || acc.getStatus() == AccountStatus.CLOSED) {
+            throw BusinessException.notFound("Số tài khoản không tồn tại hoặc đã đóng");
         }
+        CustomerSummaryDto cust = resolveCustomerForAccount(acc);
+        String holderName = (cust != null && cust.getFullName() != null) ? cust.getFullName() : acc.getAccountName();
+
+        // Issue 5: Never return balance in lookup response!
         return AccountLookupResponse.builder()
-                .id(acc.getId())
                 .accountNumber(acc.getAccountNumber())
-                .accountName(acc.getAccountName())
+                .accountName(holderName)
                 .accountType(acc.getAccountType())
                 .status(acc.getStatus())
                 .build();
     }
 
     @Transactional
-    public Account updateAccountStatus(Long accountId, UpdateAccountStatusRequest req) {
+    public AccountDto updateAccountStatus(Long accountId, UpdateAccountStatusRequest req) {
         UserPrincipal principal = SecurityContext.requireAuthenticated();
         Account acc = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản"));
@@ -133,10 +317,22 @@ public class AccountLedgerService {
             }
         }
         if (acc.getStatus() == AccountStatus.CLOSED) {
-            throw BusinessException.badRequest("ACCOUNT_ALREADY_CLOSED", "Tài khoản đã đóng vĩnh viễn, không thể thay đổi trạng thái");
+            throw BusinessException.badRequest("ACCOUNT_ALREADY_CLOSED",
+                    "Tài khoản đã đóng vĩnh viễn, không thể thay đổi trạng thái");
         }
-        if (req.getStatus() == AccountStatus.CLOSED && acc.getBalance().compareTo(BigDecimal.ZERO) > 0) {
-            throw BusinessException.badRequest("NON_ZERO_BALANCE", "Chỉ có thể đóng tài khoản khi số dư bằng 0");
+
+        // Issue 3: Strict soft-close rules (balance == 0 AND zero PENDING transactions)
+        if (req.getStatus() == AccountStatus.CLOSED) {
+            if (acc.getBalance().compareTo(BigDecimal.ZERO) != 0) {
+                throw BusinessException.badRequest("NON_ZERO_BALANCE",
+                        "Chỉ được đóng tài khoản khi số dư bằng 0 VND (Số dư hiện tại: "
+                                + acc.getBalance().stripTrailingZeros().toPlainString() + " VND)");
+            }
+            if (transactionRepository.existsByAccountAndStatus(acc.getId(), TransactionStatus.PENDING)) {
+                throw BusinessException.badRequest("HAS_PENDING_TRANSACTIONS",
+                        "Không thể đóng tài khoản khi vẫn còn giao dịch đang xử lý (PENDING)");
+            }
+            acc.setClosedAt(Instant.now());
         }
 
         Map<String, Object> oldSnap = Map.of("accountNumber", acc.getAccountNumber(), "status", acc.getStatus());
@@ -146,8 +342,13 @@ public class AccountLedgerService {
         Map<String, Object> newSnap = Map.of("accountNumber", acc.getAccountNumber(), "status", acc.getStatus());
         auditClient.logAction("ACCOUNT_STATUS_CHANGED", "ACCOUNT", acc.getAccountNumber(),
                 oldSnap, newSnap, "Chuyển trạng thái tài khoản " + acc.getAccountNumber() + " sang " + req.getStatus());
-        return acc;
+
+        return AccountDto.from(acc, resolveCustomerForAccount(acc));
     }
+
+    // =========================================================================
+    // Financial Posting: Initial Balance, Internal Transfer (Issue 5 Privacy + Issue 10 Single-Use OTP)
+    // =========================================================================
 
     @Transactional
     public TransactionDetailResponse fundInitialBalance(Long accountId,
@@ -172,7 +373,7 @@ public class AccountLedgerService {
                             ? req.getDescription().trim()
                             : "Khởi tạo số dư tài khoản " + target.getAccountNumber();
 
-                    TransactionDetailResponse res = postingEngine.postDoubleEntry(
+                    PostedResult posted = postingEngine.postDoubleEntry(
                             TransactionType.INITIAL_DEPOSIT,
                             cashVault.getId(),
                             target.getId(),
@@ -186,15 +387,15 @@ public class AccountLedgerService {
                                             .amount(req.getAmount()).description(desc).build(),
                                     PostingLeg.builder().accountId(target.getId()).entryType(EntryType.CREDIT)
                                             .amount(req.getAmount()).description(desc).build()
-                            ),
-                            false
+                            )
                     );
 
                     auditClient.logAction("INITIAL_BALANCE_FUNDED", "TRANSACTION",
-                            res.getTransaction().getReferenceCode(),
-                            null, res.getTransaction(),
+                            posted.transaction().getReferenceCode(),
+                            null, posted.transaction(),
                             "Khởi tạo số dư " + req.getAmount() + " VND cho TK " + target.getAccountNumber());
-                    return res;
+
+                    return TransactionDetailResponse.of(posted.transaction(), posted.entries(), true, Set.of());
                 }
         );
     }
@@ -205,9 +406,6 @@ public class AccountLedgerService {
                                                       InternalTransferRequest req) {
         UserPrincipal principal = SecurityContext.requireAuthenticated();
 
-        // FR-04: Enforce 2FA Step-Up OTP verification for sensitive transfers
-        jwtUtil.verifyStepUpToken(stepUpToken, principal.getUserId(), "TRANSFER");
-
         return idempotencyService.executeIdempotent(
                 idempotencyKey,
                 principal.getUserId().toString(),
@@ -215,10 +413,13 @@ public class AccountLedgerService {
                 req,
                 TransactionDetailResponse.class,
                 () -> {
+                    // FR-04 & Issue 10: Verify and consume Step-Up OTP token strictly ONCE
+                    JwtClaims otpClaims = jwtUtil.verifyStepUpToken(stepUpToken, principal.getUserId(), "TRANSFER");
+                    consumeStepUpJtiOnce(otpClaims.getJti(), principal.getUserId(), "TRANSFER");
+
                     Account source = accountRepository.findById(req.getSourceAccountId())
                             .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản nguồn"));
 
-                    // NFR 2.5: Strict account ownership check
                     if (!principal.getUserId().equals(source.getUserId())) {
                         throw BusinessException.forbidden("Bạn không sở hữu tài khoản nguồn này (NFR 2.5)");
                     }
@@ -228,8 +429,13 @@ public class AccountLedgerService {
                     }
 
                     Account dest = accountRepository.findByAccountNumber(req.getDestinationAccountNumber().trim())
-                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản người nhận " + req.getDestinationAccountNumber()));
+                            .orElseThrow(() -> BusinessException.notFound(
+                                    "Không tìm thấy tài khoản người nhận " + req.getDestinationAccountNumber()));
 
+                    if (dest.getStatus() == AccountStatus.CLOSED) {
+                        throw BusinessException.badRequest("ACCOUNT_CLOSED",
+                                "Tài khoản người nhận đã đóng, không thể nhận tiền");
+                    }
                     if (dest.getAccountType() != AccountType.PAYMENT) {
                         throw BusinessException.badRequest("INVALID_DESTINATION_ACCOUNT",
                                 "Tài khoản nhận phải là Tài khoản Thanh toán (PAYMENT)");
@@ -243,7 +449,7 @@ public class AccountLedgerService {
                             ? req.getDescription().trim()
                             : source.getAccountName() + " chuyen tien";
 
-                    TransactionDetailResponse res = postingEngine.postDoubleEntry(
+                    PostedResult posted = postingEngine.postDoubleEntry(
                             TransactionType.INTERNAL_TRANSFER,
                             source.getId(),
                             dest.getId(),
@@ -257,87 +463,165 @@ public class AccountLedgerService {
                                             .amount(req.getAmount()).description("Chuyển tới " + dest.getAccountNumber() + ": " + desc).build(),
                                     PostingLeg.builder().accountId(dest.getId()).entryType(EntryType.CREDIT)
                                             .amount(req.getAmount()).description("Nhận từ " + source.getAccountNumber() + ": " + desc).build()
-                            ),
-                            false
+                            )
                     );
 
                     auditClient.logAction("INTERNAL_TRANSFER", "TRANSACTION",
-                            res.getTransaction().getReferenceCode(),
-                            null, res.getTransaction(),
+                            posted.transaction().getReferenceCode(),
+                            null, posted.transaction(),
                             "Chuyển tiền nội bộ " + req.getAmount() + " VND từ " + source.getAccountNumber() + " sang " + dest.getAccountNumber());
-                    return res;
+
+                    // Issue 5: Strip recipient balanceAfter from API response! Only sender's own accounts retain balanceAfter.
+                    Set<Long> myAccountIds = accountRepository.findByUserIdOrderByIdAsc(principal.getUserId())
+                            .stream().map(Account::getId).collect(Collectors.toSet());
+                    return TransactionDetailResponse.of(
+                            posted.transaction(), posted.entries(), false, myAccountIds);
+                }
+        );
+    }
+
+    // =========================================================================
+    // Issue 8: Maker-Checker Adjustment Entry Workflow (replaces Reversal!)
+    // =========================================================================
+
+    public List<AdjustmentRequest> listAdjustments(String status) {
+        SecurityContext.requireAdmin();
+        if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
+            return adjustmentRepository.findByStatusOrderByCreatedAtDesc(status.trim().toUpperCase());
+        }
+        return adjustmentRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    @Transactional
+    public AdjustmentRequest createAdjustmentRequest(CreateAdjustmentRequest req) {
+        UserPrincipal maker = SecurityContext.requireAdmin();
+
+        Account debitAcc = accountRepository.findByAccountNumber(req.getDebitAccountNumber().trim())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy TK Ghi Nợ " + req.getDebitAccountNumber()));
+        Account creditAcc = accountRepository.findByAccountNumber(req.getCreditAccountNumber().trim())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy TK Ghi Có " + req.getCreditAccountNumber()));
+
+        if (debitAcc.getId().equals(creditAcc.getId())) {
+            throw BusinessException.badRequest("SAME_ACCOUNT", "Tài khoản Ghi Nợ và Ghi Có không được trùng nhau");
+        }
+        if (debitAcc.getStatus() != AccountStatus.ACTIVE || creditAcc.getStatus() != AccountStatus.ACTIVE) {
+            throw BusinessException.badRequest("INACTIVE_ACCOUNT",
+                    "Cả 2 tài khoản trong bút toán điều chỉnh phải ở trạng thái ACTIVE");
+        }
+
+        String refCode = null;
+        if (req.getReferenceTransactionId() != null) {
+            Transaction refTx = transactionRepository.findById(req.getReferenceTransactionId())
+                    .orElseThrow(() -> BusinessException.notFound("Không tìm thấy giao dịch tham chiếu"));
+            refCode = refTx.getReferenceCode();
+        }
+
+        AdjustmentRequest entity = AdjustmentRequest.builder()
+                .referenceTransactionId(req.getReferenceTransactionId())
+                .referenceTransactionCode(refCode)
+                .debitAccountId(debitAcc.getId())
+                .debitAccountNumber(debitAcc.getAccountNumber())
+                .creditAccountId(creditAcc.getId())
+                .creditAccountNumber(creditAcc.getAccountNumber())
+                .amount(req.getAmount())
+                .reason(req.getReason().trim())
+                .status("PENDING")
+                .createdByUserId(maker.getUserId())
+                .createdByUsername(maker.getUsername())
+                .build();
+        entity = adjustmentRepository.save(entity);
+
+        auditClient.logAction("ADJUSTMENT_REQUEST_CREATED", "ADJUSTMENT_REQUEST", String.valueOf(entity.getId()),
+                null, entity, "Lập đề xuất bút toán điều chỉnh " + req.getAmount() + " VND: " + entity.getReason());
+        return entity;
+    }
+
+    @Transactional
+    public AdjustmentRequest approveAdjustmentRequest(Long id, String idempotencyKey, ReviewAdjustmentRequest body) {
+        UserPrincipal checker = SecurityContext.requireAdmin();
+
+        return idempotencyService.executeIdempotent(
+                idempotencyKey,
+                checker.getUserId().toString(),
+                "APPROVE_ADJUSTMENT:" + id,
+                body,
+                AdjustmentRequest.class,
+                () -> {
+                    AdjustmentRequest adj = adjustmentRepository.findByIdForUpdate(id)
+                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy yêu cầu bút toán điều chỉnh"));
+
+                    if (!"PENDING".equals(adj.getStatus())) {
+                        throw BusinessException.conflict("ALREADY_REVIEWED",
+                                "Yêu cầu điều chỉnh này đã được xử lý trước đó");
+                    }
+                    // 4-Eyes Maker-Checker enforcement!
+                    if (adj.getCreatedByUserId().equals(checker.getUserId())) {
+                        throw BusinessException.forbidden(
+                                "Nguyên tắc Maker-Checker: Người duyệt bút toán điều chỉnh phải khác người lập phiếu (Vui lòng đăng nhập tài khoản kiểm soát viên 'approver' để duyệt)");
+                    }
+
+                    String desc = "Bút toán điều chỉnh #" + adj.getId()
+                            + (adj.getReferenceTransactionCode() != null ? " (Ref: " + adj.getReferenceTransactionCode() + ")" : "")
+                            + ": " + adj.getReason();
+
+                    PostedResult posted = postingEngine.postDoubleEntry(
+                            TransactionType.ADJUSTMENT,
+                            adj.getDebitAccountId(),
+                            adj.getCreditAccountId(),
+                            adj.getAmount(),
+                            desc,
+                            idempotencyKey,
+                            checker.getUsername(),
+                            adj.getReferenceTransactionId(),
+                            List.of(
+                                    PostingLeg.builder().accountId(adj.getDebitAccountId()).entryType(EntryType.DEBIT)
+                                            .amount(adj.getAmount()).description(desc).build(),
+                                    PostingLeg.builder().accountId(adj.getCreditAccountId()).entryType(EntryType.CREDIT)
+                                            .amount(adj.getAmount()).description(desc).build()
+                            )
+                    );
+
+                    adj.setStatus("APPROVED");
+                    adj.setReviewedByUserId(checker.getUserId());
+                    adj.setReviewedByUsername(checker.getUsername());
+                    adj.setReviewedAt(Instant.now());
+                    adj.setReviewNote(body.getReviewNote().trim());
+                    adj.setAdjustmentTransactionId(posted.transaction().getId());
+                    adj.setAdjustmentTransactionCode(posted.transaction().getReferenceCode());
+                    adjustmentRepository.save(adj);
+
+                    auditClient.logAction("ADJUSTMENT_APPROVED", "ADJUSTMENT_REQUEST", String.valueOf(adj.getId()),
+                            Map.of("status", "PENDING"), adj,
+                            "Kiểm soát viên " + checker.getUsername() + " duyệt bút toán điều chỉnh " + posted.transaction().getReferenceCode());
+                    return adj;
                 }
         );
     }
 
     @Transactional
-    public TransactionDetailResponse reverseTransaction(UUID transactionId,
-                                                        String idempotencyKey,
-                                                        ReverseTransactionRequest req) {
-        UserPrincipal admin = SecurityContext.requireAdmin();
-        return idempotencyService.executeIdempotent(
-                idempotencyKey,
-                admin.getUserId().toString(),
-                "REVERSE_TX:" + transactionId,
-                req,
-                TransactionDetailResponse.class,
-                () -> {
-                    Transaction original = transactionRepository.findById(transactionId)
-                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy giao dịch gốc"));
+    public AdjustmentRequest rejectAdjustmentRequest(Long id, ReviewAdjustmentRequest body) {
+        UserPrincipal checker = SecurityContext.requireAdmin();
+        AdjustmentRequest adj = adjustmentRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy yêu cầu bút toán điều chỉnh"));
+        if (!"PENDING".equals(adj.getStatus())) {
+            throw BusinessException.conflict("ALREADY_REVIEWED", "Yêu cầu điều chỉnh này đã được xử lý trước đó");
+        }
+        adj.setStatus("REJECTED");
+        adj.setReviewedByUserId(checker.getUserId());
+        adj.setReviewedByUsername(checker.getUsername());
+        adj.setReviewedAt(Instant.now());
+        adj.setReviewNote(body.getReviewNote().trim());
+        adjustmentRepository.save(adj);
 
-                    if (original.getStatus() == TransactionStatus.REVERSED) {
-                        throw BusinessException.conflict("ALREADY_REVERSED", "Giao dịch này đã được đảo trước đó");
-                    }
-                    if (original.getStatus() != TransactionStatus.SUCCESS) {
-                        throw BusinessException.badRequest("CANNOT_REVERSE", "Chỉ có thể đảo giao dịch ở trạng thái SUCCESS");
-                    }
-                    if (original.getType() == TransactionType.REVERSAL) {
-                        throw BusinessException.badRequest("CANNOT_REVERSE_REVERSAL", "Không thể đảo một bút toán đảo");
-                    }
-
-                    List<LedgerEntry> originalEntries = ledgerEntryRepository.findByTransactionIdOrderByIdAsc(original.getId());
-                    List<PostingLeg> reversalLegs = originalEntries.stream()
-                            .map(e -> PostingLeg.builder()
-                                    .accountId(e.getAccountId())
-                                    .entryType(e.getEntryType() == EntryType.DEBIT ? EntryType.CREDIT : EntryType.DEBIT)
-                                    .amount(e.getAmount())
-                                    .description("Đảo giao dịch " + original.getReferenceCode() + ": " + req.getReason())
-                                    .build())
-                            .toList();
-
-                    TransactionDetailResponse reversalRes = postingEngine.postDoubleEntry(
-                            TransactionType.REVERSAL,
-                            original.getDestinationAccountId(),
-                            original.getSourceAccountId(),
-                            original.getAmount(),
-                            "Đảo giao dịch " + original.getReferenceCode() + " - Lý do: " + req.getReason(),
-                            idempotencyKey,
-                            admin.getUsername(),
-                            original.getId(),
-                            reversalLegs,
-                            true
-                    );
-
-                    Map<String, Object> oldSnap = Map.of("referenceCode", original.getReferenceCode(), "status", original.getStatus());
-                    original.setStatus(TransactionStatus.REVERSED);
-                    original.setReversedByTransactionId(reversalRes.getTransaction().getId());
-                    transactionRepository.save(original);
-
-                    Map<String, Object> newSnap = Map.of(
-                            "referenceCode", original.getReferenceCode(),
-                            "status", original.getStatus(),
-                            "reversedBy", reversalRes.getTransaction().getReferenceCode()
-                    );
-                    auditClient.logAction("TRANSACTION_REVERSED", "TRANSACTION",
-                            original.getReferenceCode(), oldSnap, newSnap,
-                            "Hoàn tác giao dịch " + original.getReferenceCode() + ": " + req.getReason());
-
-                    return reversalRes;
-                }
-        );
+        auditClient.logAction("ADJUSTMENT_REJECTED", "ADJUSTMENT_REQUEST", String.valueOf(adj.getId()),
+                Map.of("status", "PENDING"), adj,
+                "Từ chối bút toán điều chỉnh #" + adj.getId() + ": " + adj.getReviewNote());
+        return adj;
     }
 
-    // --- Internal Atomic Hooks for saving-service (FR-06, FR-11, NFR 2.1) ---
+    // =========================================================================
+    // Internal Atomic Hooks for saving-service (FR-06, FR-11, NFR 2.1)
+    // =========================================================================
 
     @Transactional
     public InternalOpenSavingLedgerResponse internalOpenAndFundSaving(String idempotencyKey,
@@ -358,10 +642,15 @@ public class AccountLedgerService {
                         throw BusinessException.badRequest("INVALID_SOURCE_ACCOUNT",
                                 "Chỉ được trích tiền gửi tiết kiệm từ Tài khoản Thanh toán");
                     }
+                    if (sourcePayment.getStatus() != AccountStatus.ACTIVE) {
+                        throw BusinessException.badRequest("INACTIVE_SOURCE_ACCOUNT",
+                                "Tài khoản thanh toán nguồn đang ở trạng thái " + sourcePayment.getStatus());
+                    }
 
                     Account savingAcc = Account.builder()
                             .accountNumber(generateUniqueAccountNumber("2902"))
                             .userId(req.getUserId())
+                            .customerId(sourcePayment.getCustomerId() != null ? sourcePayment.getCustomerId() : req.getCustomerId())
                             .accountName(sourcePayment.getAccountName())
                             .accountType(AccountType.SAVINGS)
                             .normalBalance(NormalBalance.CREDIT)
@@ -374,7 +663,7 @@ public class AccountLedgerService {
                     savingAcc = accountRepository.save(savingAcc);
 
                     String desc = "Gửi tiết kiệm sổ " + req.getDepositNumber() + " (" + req.getTermMonths() + " tháng)";
-                    TransactionDetailResponse txRes = postingEngine.postDoubleEntry(
+                    PostedResult posted = postingEngine.postDoubleEntry(
                             TransactionType.SAVING_DEPOSIT,
                             sourcePayment.getId(),
                             savingAcc.getId(),
@@ -388,16 +677,15 @@ public class AccountLedgerService {
                                             .amount(req.getPrincipalAmount()).description(desc).build(),
                                     PostingLeg.builder().accountId(savingAcc.getId()).entryType(EntryType.CREDIT)
                                             .amount(req.getPrincipalAmount()).description(desc).build()
-                            ),
-                            false
+                            )
                     );
 
                     return InternalOpenSavingLedgerResponse.builder()
                             .savingAccountId(savingAcc.getId())
                             .savingAccountNumber(savingAcc.getAccountNumber())
                             .sourcePaymentAccountNumber(sourcePayment.getAccountNumber())
-                            .transactionId(txRes.getTransaction().getId())
-                            .referenceCode(txRes.getTransaction().getReferenceCode())
+                            .transactionId(posted.transaction().getId())
+                            .referenceCode(posted.transaction().getReferenceCode())
                             .build();
                 }
         );
@@ -413,6 +701,10 @@ public class AccountLedgerService {
                 req,
                 InternalSettleSavingLedgerResponse.class,
                 () -> {
+                    if (req.getStepUpJti() != null && !req.getStepUpJti().isBlank()) {
+                        consumeStepUpJtiOnce(req.getStepUpJti(), req.getUserId(), "SAVING_SETTLE");
+                    }
+
                     Account savingAcc = accountRepository.findById(req.getSavingAccountId())
                             .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản tiết kiệm"));
                     Account paymentAcc = accountRepository.findById(req.getDestinationPaymentAccountId())
@@ -449,7 +741,7 @@ public class AccountLedgerService {
                             .description(desc)
                             .build());
 
-                    TransactionDetailResponse txRes = postingEngine.postDoubleEntry(
+                    PostedResult posted = postingEngine.postDoubleEntry(
                             TransactionType.SAVING_SETTLEMENT,
                             savingAcc.getId(),
                             paymentAcc.getId(),
@@ -458,18 +750,18 @@ public class AccountLedgerService {
                             idempotencyKey,
                             req.getUserId().toString(),
                             null,
-                            legs,
-                            false
+                            legs
                     );
 
-                    // Close the savings account now that principal has been fully paid out
+                    // Soft-close savings account after payout reduces balance to 0
                     Account lockedSaving = accountRepository.findByIdForUpdate(savingAcc.getId()).orElseThrow();
                     lockedSaving.setStatus(AccountStatus.CLOSED);
+                    lockedSaving.setClosedAt(Instant.now());
                     accountRepository.save(lockedSaving);
 
                     return InternalSettleSavingLedgerResponse.builder()
-                            .transactionId(txRes.getTransaction().getId())
-                            .referenceCode(txRes.getTransaction().getReferenceCode())
+                            .transactionId(posted.transaction().getId())
+                            .referenceCode(posted.transaction().getReferenceCode())
                             .totalPaidOut(totalPayout)
                             .settledAt(Instant.now())
                             .build();
@@ -477,7 +769,9 @@ public class AccountLedgerService {
         );
     }
 
-    // --- Transaction History & Filtering (FR-14) ---
+    // =========================================================================
+    // Transaction History & Privacy-Safe Detail (FR-14 & Issue 5)
+    // =========================================================================
 
     public PageResponse<Transaction> searchTransactions(Long accountId,
                                                         TransactionType type,
@@ -539,7 +833,7 @@ public class AccountLedgerService {
 
         Page<Transaction> result = transactionRepository.findAll(
                 spec,
-                PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "createdAt"))
+                PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100), Sort.by(Sort.Direction.DESC, "createdAt"))
         );
 
         return PageResponse.<Transaction>builder()
@@ -556,9 +850,10 @@ public class AccountLedgerService {
         Transaction tx = transactionRepository.findById(id)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy giao dịch"));
 
+        Set<Long> myAccIds = Set.of();
         if (!principal.isAdmin()) {
-            List<Long> myAccIds = accountRepository.findByUserIdOrderByIdAsc(principal.getUserId())
-                    .stream().map(Account::getId).toList();
+            myAccIds = accountRepository.findByUserIdOrderByIdAsc(principal.getUserId())
+                    .stream().map(Account::getId).collect(Collectors.toSet());
             boolean ownsInvolved = (tx.getSourceAccountId() != null && myAccIds.contains(tx.getSourceAccountId()))
                     || (tx.getDestinationAccountId() != null && myAccIds.contains(tx.getDestinationAccountId()));
             if (!ownsInvolved) {
@@ -567,15 +862,78 @@ public class AccountLedgerService {
         }
 
         List<LedgerEntry> entries = ledgerEntryRepository.findByTransactionIdOrderByIdAsc(id);
-        return TransactionDetailResponse.builder()
-                .transaction(tx)
-                .entries(entries)
-                .build();
+        // Issue 5: Counterparty balanceAfter is stripped from the DTO when !principal.isAdmin()
+        return TransactionDetailResponse.of(tx, entries, principal.isAdmin(), myAccIds);
     }
 
     public Account getSystemAccount(String accountNumber) {
         return accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new IllegalStateException("System account missing: " + accountNumber));
+    }
+
+    // --- Helpers ---
+
+    private void consumeStepUpJtiOnce(String jti, UUID userId, String scope) {
+        if (jti == null || jti.isBlank()) {
+            throw new BusinessException("INVALID_OTP_TOKEN", 403, "Token OTP thiếu định danh phiên (jti)");
+        }
+        if (stepUpTokenRepository.existsByJti(jti)) {
+            throw BusinessException.badRequest("OTP_TOKEN_ALREADY_USED",
+                    "Mã xác thực OTP này đã được sử dụng cho một giao dịch trước đó. Vui lòng nhập mã OTP mới.");
+        }
+        try {
+            stepUpTokenRepository.saveAndFlush(ConsumedStepUpToken.builder()
+                    .jti(jti)
+                    .userId(userId)
+                    .scope(scope)
+                    .build());
+        } catch (DataIntegrityViolationException dive) {
+            throw BusinessException.badRequest("OTP_TOKEN_ALREADY_USED",
+                    "Mã xác thực OTP này đã được sử dụng. Vui lòng nhập mã OTP mới.");
+        }
+    }
+
+    private CustomerSummaryDto resolveRequiredCustomerProfile(UUID userId, UUID jwtCustomerId) {
+        CustomerSummaryDto cust = jwtCustomerId != null
+                ? customerClient.findByCustomerId(jwtCustomerId)
+                : customerClient.findByUserId(userId);
+        if (cust == null) {
+            cust = customerClient.findByUserId(userId);
+        }
+        if (cust == null) {
+            throw BusinessException.badRequest("KYC_PROFILE_REQUIRED",
+                    "Không tìm thấy Hồ sơ định danh Khách hàng (KYC). Vui lòng hoàn tất thông tin tại mục Hồ sơ KYC trước.");
+        }
+        return cust;
+    }
+
+    private CustomerSummaryDto resolveCustomerForAccount(Account acc) {
+        if (acc.getAccountType() == AccountType.SYSTEM) return null;
+        if (acc.getCustomerId() != null) {
+            return customerClient.findByCustomerId(acc.getCustomerId());
+        }
+        if (acc.getUserId() != null) {
+            return customerClient.findByUserId(acc.getUserId());
+        }
+        return null;
+    }
+
+    private List<AccountDto> enrichAccountsWithMasterCustomer(List<Account> raw) {
+        Map<UUID, CustomerSummaryDto> byCustId = customerClient.batchByCustomerIds(
+                raw.stream().map(Account::getCustomerId).toList()
+        );
+        List<UUID> missingUserIds = raw.stream()
+                .filter(a -> a.getAccountType() != AccountType.SYSTEM && a.getCustomerId() == null && a.getUserId() != null)
+                .map(Account::getUserId)
+                .toList();
+        Map<UUID, CustomerSummaryDto> byUserId = customerClient.batchByUserIds(missingUserIds);
+
+        return raw.stream().map(acc -> {
+            CustomerSummaryDto cust = acc.getCustomerId() != null
+                    ? byCustId.get(acc.getCustomerId())
+                    : (acc.getUserId() != null ? byUserId.get(acc.getUserId()) : null);
+            return AccountDto.from(acc, cust);
+        }).toList();
     }
 
     private String generateUniqueAccountNumber(String prefix) {

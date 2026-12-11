@@ -43,7 +43,7 @@ public class AuditLog {
     @Column(name = "target_entity", nullable = false, length = 80)
     private String targetEntity;
 
-    @Column(name = "target_id", length = 100)
+    @Column(name = "target_id", length = 120)
     private String targetId;
 
     @Column(name = "old_value", columnDefinition = "TEXT")
@@ -55,7 +55,7 @@ public class AuditLog {
     @Column(length = 30)
     private String status;
 
-    @Column(length = 500)
+    @Column(columnDefinition = "TEXT")
     private String description;
 
     @PrePersist

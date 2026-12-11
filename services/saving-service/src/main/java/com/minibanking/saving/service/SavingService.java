@@ -5,9 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.minibanking.common.audit.AuditClient;
 import com.minibanking.common.dto.ApiResponse;
 import com.minibanking.common.exception.BusinessException;
+import com.minibanking.common.security.JwtClaims;
 import com.minibanking.common.security.JwtUtil;
 import com.minibanking.common.security.SecurityContext;
 import com.minibanking.common.security.UserPrincipal;
+import com.minibanking.saving.config.SavingDataInitializer;
 import com.minibanking.saving.dto.SavingDtos.*;
 import com.minibanking.saving.entity.SavingDeposit;
 import com.minibanking.saving.entity.SavingProduct;
@@ -22,6 +24,7 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.DecimalFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -35,6 +38,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class SavingService {
 
     private static final BigDecimal DAYS_IN_YEAR = BigDecimal.valueOf(365);
+    private static final DecimalFormat MONEY_FMT = new DecimalFormat("#,##0.##");
 
     private final SavingProductRepository productRepository;
     private final SavingDepositRepository depositRepository;
@@ -89,11 +93,9 @@ public class SavingService {
                 .filter(SavingProduct::isActive)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy gói kỳ hạn tiết kiệm"));
 
+        // Issue 6: Unified, explicit amount validation with exact Vietnamese reason
+        validateDepositAmount(req.getPrincipalAmount(), product);
         BigDecimal principalAmount = req.getPrincipalAmount().setScale(4, RoundingMode.HALF_UP);
-        if (principalAmount.compareTo(product.getMinAmount()) < 0) {
-            throw BusinessException.badRequest("BELOW_MIN_AMOUNT",
-                    "Số tiền gửi tối thiểu cho kỳ hạn này là " + product.getMinAmount().stripTrailingZeros().toPlainString() + " VND");
-        }
 
         LocalDate startDate = LocalDate.now();
         LocalDate maturityDate = startDate.plusMonths(product.getTermMonths());
@@ -105,6 +107,7 @@ public class SavingService {
 
         InternalOpenLedgerReq ledgerReq = InternalOpenLedgerReq.builder()
                 .userId(principal.getUserId())
+                .customerId(principal.getCustomerId())
                 .sourcePaymentAccountId(req.getSourcePaymentAccountId())
                 .accountName(principal.getUsername())
                 .principalAmount(principalAmount)
@@ -144,7 +147,7 @@ public class SavingService {
 
         auditClient.logAction("SAVING_OPENED", "SAVING_DEPOSIT", deposit.getDepositNumber(),
                 null, deposit,
-                "Mở sổ tiết kiệm " + deposit.getDepositNumber() + " số tiền " + principalAmount + " VND");
+                "Mở sổ tiết kiệm " + deposit.getDepositNumber() + " số tiền " + MONEY_FMT.format(principalAmount) + " VND");
         return deposit;
     }
 
@@ -158,13 +161,12 @@ public class SavingService {
             throw BusinessException.badRequest("MISSING_IDEMPOTENCY_KEY", "Thiếu header Idempotency-Key");
         }
 
-        // FR-04: Enforce 2FA Step-Up OTP verification for savings settlement
-        jwtUtil.verifyStepUpToken(stepUpToken, principal.getUserId(), "SAVING_SETTLE");
+        // FR-04 & Issue 10: Verify Step-Up OTP token and extract unique JTI for one-time consumption
+        JwtClaims otpClaims = jwtUtil.verifyStepUpToken(stepUpToken, principal.getUserId(), "SAVING_SETTLE");
 
         SavingDeposit deposit = depositRepository.findById(depositId)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy sổ tiết kiệm"));
 
-        // NFR 2.5: Ownership check
         if (!principal.isAdmin() && !principal.getUserId().equals(deposit.getUserId())) {
             throw BusinessException.forbidden("Bạn không có quyền tất toán sổ tiết kiệm của người khác");
         }
@@ -196,6 +198,7 @@ public class SavingService {
                 .principalAmount(deposit.getPrincipalAmount())
                 .interestAmount(interest)
                 .depositNumber(deposit.getDepositNumber())
+                .stepUpJti(otpClaims.getJti())
                 .build();
 
         InternalSettleLedgerRes ledgerRes = callLedger(
@@ -214,13 +217,35 @@ public class SavingService {
 
         auditClient.logAction("SAVING_SETTLED", "SAVING_DEPOSIT", deposit.getDepositNumber(),
                 null, deposit,
-                "Tất toán sổ tiết kiệm " + deposit.getDepositNumber() + " (Gốc + Lãi = " + ledgerRes.getTotalPaidOut() + " VND)");
+                "Tất toán sổ tiết kiệm " + deposit.getDepositNumber() + " (Gốc + Lãi = " + MONEY_FMT.format(ledgerRes.getTotalPaidOut()) + " VND)");
         return deposit;
     }
 
-    /**
-     * NFR 2.4: Monetary interest calculation using BigDecimal & RoundingMode.HALF_UP (ACT/365).
-     */
+    private void validateDepositAmount(BigDecimal rawAmount, SavingProduct product) {
+        if (rawAmount == null || rawAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw BusinessException.badRequest("INVALID_AMOUNT", "Số tiền gửi tiết kiệm phải lớn hơn 0 VND");
+        }
+        BigDecimal min = product.getMinAmount() != null ? product.getMinAmount() : SavingDataInitializer.DEFAULT_MIN_AMOUNT;
+        BigDecimal max = product.getMaxAmount() != null ? product.getMaxAmount() : SavingDataInitializer.DEFAULT_MAX_AMOUNT;
+        BigDecimal step = product.getMultipleAmount() != null ? product.getMultipleAmount() : SavingDataInitializer.DEFAULT_MULTIPLE;
+
+        if (rawAmount.compareTo(min) < 0) {
+            throw BusinessException.badRequest("BELOW_MIN_AMOUNT",
+                    String.format("Số tiền gửi (%s VND) thấp hơn mức tối thiểu quy định là %s VND",
+                            MONEY_FMT.format(rawAmount), MONEY_FMT.format(min)));
+        }
+        if (rawAmount.compareTo(max) > 0) {
+            throw BusinessException.badRequest("EXCEEDS_MAX_AMOUNT",
+                    String.format("Số tiền gửi (%s VND) vượt quá hạn mức tối đa %s VND/sổ",
+                            MONEY_FMT.format(rawAmount), MONEY_FMT.format(max)));
+        }
+        if (step.compareTo(BigDecimal.ZERO) > 0 && rawAmount.remainder(step).compareTo(BigDecimal.ZERO) != 0) {
+            throw BusinessException.badRequest("INVALID_AMOUNT_MULTIPLE",
+                    String.format("Số tiền gửi (%s VND) phải là bội số của %s VND",
+                            MONEY_FMT.format(rawAmount), MONEY_FMT.format(step)));
+        }
+    }
+
     private BigDecimal calculateInterest(BigDecimal principal, BigDecimal annualRate, long days) {
         if (days <= 0 || annualRate.compareTo(BigDecimal.ZERO) <= 0) {
             return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);

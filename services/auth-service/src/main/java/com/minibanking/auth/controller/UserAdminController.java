@@ -22,10 +22,10 @@ public class UserAdminController {
 
     @GetMapping
     public ApiResponse<PageResponse<UserDto>> listUsers(
-            @RequestParam(required = false) Role role,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(name = "role", required = false) Role role,
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size) {
         return ApiResponse.ok(authService.listUsers(role, keyword, page, size));
     }
 
@@ -35,14 +35,20 @@ public class UserAdminController {
     }
 
     @PatchMapping("/{id}/status")
-    public ApiResponse<UserDto> updateStatus(@PathVariable UUID id,
+    public ApiResponse<UserDto> updateStatus(@PathVariable(name = "id") UUID id,
                                              @Valid @RequestBody UpdateUserStatusRequest req) {
         return ApiResponse.ok("Cập nhật trạng thái thành công", authService.adminUpdateStatus(id, req));
     }
 
     @PatchMapping("/{id}/role")
-    public ApiResponse<UserDto> updateRole(@PathVariable UUID id,
+    public ApiResponse<UserDto> updateRole(@PathVariable(name = "id") UUID id,
                                            @Valid @RequestBody UpdateUserRoleRequest req) {
         return ApiResponse.ok("Cập nhật vai trò thành công", authService.adminUpdateRole(id, req));
+    }
+
+    @PostMapping("/{id}/reset-2fa")
+    public ApiResponse<UserDto> resetUser2fa(@PathVariable(name = "id") UUID id) {
+        return ApiResponse.ok("Đã cấp lại 2FA thành công. Người dùng có thể quét mã QR mới 1 lần khi đăng nhập.",
+                authService.adminApproveTotpReset(id));
     }
 }

@@ -7,11 +7,14 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface CustomerRepository extends JpaRepository<Customer, UUID> {
     Optional<Customer> findByUserId(UUID userId);
+    List<Customer> findByUserIdIn(Collection<UUID> userIds);
     boolean existsByNationalId(String nationalId);
     boolean existsByNationalIdAndIdNot(String nationalId, UUID id);
 

@@ -1,7 +1,6 @@
 package com.minibanking.ledger.service;
 
 import com.minibanking.common.exception.BusinessException;
-import com.minibanking.ledger.dto.LedgerDtos.TransactionDetailResponse;
 import com.minibanking.ledger.entity.*;
 import com.minibanking.ledger.repository.AccountRepository;
 import com.minibanking.ledger.repository.LedgerEntryRepository;
@@ -48,24 +47,24 @@ public class LedgerPostingEngine {
         private String description;
     }
 
+    public record PostedResult(Transaction transaction, List<LedgerEntry> entries) {}
+
     /**
-     * Core Double-Entry Posting Engine (FR-12, NFR 2.1, NFR 2.2, NFR 2.4).
-     * Must always execute within an active DB transaction.
-     * - Locks involved accounts strictly in ascending account_id order (SELECT ... FOR UPDATE) to prevent Deadlock & Double-Spending.
+     * Core Double-Entry Posting Engine (FR-12, NFR 2.1, NFR 2.2, NFR 2.4, Issue 3).
+     * - Locks involved accounts strictly in ascending account_id order (SELECT ... FOR UPDATE).
+     * - Strictly forbids ANY transaction on FROZEN or CLOSED accounts (Issue 3).
      * - Enforces SUM(DEBIT) == SUM(CREDIT) with >= 2 entries.
-     * - Enforces non-negative balance for customer accounts.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public TransactionDetailResponse postDoubleEntry(TransactionType type,
-                                                     Long primarySourceAccountId,
-                                                     Long primaryDestinationAccountId,
-                                                     BigDecimal headlineAmount,
-                                                     String description,
-                                                     String idempotencyKey,
-                                                     String actor,
-                                                     UUID originalTransactionId,
-                                                     List<PostingLeg> rawLegs,
-                                                     boolean allowClosedDestination) {
+    public PostedResult postDoubleEntry(TransactionType type,
+                                        Long primarySourceAccountId,
+                                        Long primaryDestinationAccountId,
+                                        BigDecimal headlineAmount,
+                                        String description,
+                                        String idempotencyKey,
+                                        String actor,
+                                        UUID originalTransactionId,
+                                        List<PostingLeg> rawLegs) {
         List<PostingLeg> legs = rawLegs.stream()
                 .filter(l -> l.getAmount() != null && l.getAmount().compareTo(BigDecimal.ZERO) > 0)
                 .toList();
@@ -97,7 +96,7 @@ public class LedgerPostingEngine {
                     String.format("Bút toán không cân bằng: Tổng Nợ (%s) != Tổng Có (%s)", totalDebit, totalCredit));
         }
 
-        // NFR 2.2: Lock all involved accounts in strictly ascending account_id order (SELECT ... FOR UPDATE)
+        // NFR 2.2: Lock all involved accounts in strictly ascending account_id order
         List<Long> sortedAccountIds = legs.stream()
                 .map(PostingLeg::getAccountId)
                 .distinct()
@@ -111,7 +110,6 @@ public class LedgerPostingEngine {
             lockedAccounts.put(accId, locked);
         }
 
-        // Validate account statuses & apply balance deltas sequentially
         Map<PostingLeg, BigDecimal> legBalanceAfter = new IdentityHashMap<>();
         for (PostingLeg leg : legs) {
             Account acc = lockedAccounts.get(leg.getAccountId());
@@ -119,15 +117,14 @@ public class LedgerPostingEngine {
                 throw BusinessException.badRequest("ACCOUNT_FROZEN",
                         "Tài khoản " + acc.getAccountNumber() + " đang bị khóa (FROZEN), không thể giao dịch");
             }
-            if (acc.getStatus() == AccountStatus.CLOSED && !allowClosedDestination) {
+            if (acc.getStatus() == AccountStatus.CLOSED) {
                 throw BusinessException.badRequest("ACCOUNT_CLOSED",
-                        "Tài khoản " + acc.getAccountNumber() + " đã đóng (CLOSED), không thể giao dịch");
+                        "Tài khoản " + acc.getAccountNumber() + " đã đóng (CLOSED), không thể thực hiện giao dịch");
             }
 
             BigDecimal current = acc.getBalance().setScale(4, RoundingMode.HALF_UP);
             BigDecimal updated;
             if (acc.getNormalBalance() == NormalBalance.CREDIT) {
-                // Customer liability account: CREDIT increases balance, DEBIT decreases balance
                 updated = (leg.getEntryType() == EntryType.CREDIT)
                         ? current.add(leg.getAmount())
                         : current.subtract(leg.getAmount());
@@ -136,7 +133,6 @@ public class LedgerPostingEngine {
                             "Số dư khả dụng của tài khoản " + acc.getAccountNumber() + " không đủ để thực hiện giao dịch");
                 }
             } else {
-                // System asset/expense account: DEBIT increases balance, CREDIT decreases balance
                 updated = (leg.getEntryType() == EntryType.DEBIT)
                         ? current.add(leg.getAmount())
                         : current.subtract(leg.getAmount());
@@ -185,10 +181,7 @@ public class LedgerPostingEngine {
             savedEntries.add(ledgerEntryRepository.save(entry));
         }
 
-        return TransactionDetailResponse.builder()
-                .transaction(tx)
-                .entries(savedEntries)
-                .build();
+        return new PostedResult(tx, savedEntries);
     }
 
     private String generateReferenceCode() {

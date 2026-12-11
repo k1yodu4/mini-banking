@@ -13,6 +13,10 @@ node_modules/
 .next/
 out/
 
+# Encrypted KYC storage
+data/
+**/data/
+
 # Environment
 .env
 .env*.local

@@ -1,13 +1,20 @@
 package com.minibanking.customer.controller;
 
 import com.minibanking.common.dto.ApiResponse;
+import com.minibanking.common.dto.CustomerSummaryDto;
 import com.minibanking.common.dto.PageResponse;
+import com.minibanking.customer.dto.CustomerDtos.KycMediaMetadataDto;
 import com.minibanking.customer.dto.CustomerDtos.UpsertCustomerRequest;
 import com.minibanking.customer.entity.Customer;
 import com.minibanking.customer.service.CustomerService;
+import com.minibanking.customer.service.CustomerService.DecryptedMedia;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -31,10 +38,10 @@ public class CustomerController {
     }
 
     @GetMapping
-    public ApiResponse<PageResponse<Customer>> listCustomers(
-            @RequestParam(required = false) String keyword,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+    public ApiResponse<PageResponse<CustomerSummaryDto>> listCustomers(
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size) {
         return ApiResponse.ok(customerService.listAll(keyword, page, size));
     }
 
@@ -44,13 +51,29 @@ public class CustomerController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<Customer> getById(@PathVariable UUID id) {
+    public ApiResponse<Customer> getById(@PathVariable(name = "id") UUID id) {
         return ApiResponse.ok(customerService.getById(id));
     }
 
     @PutMapping("/{id}")
-    public ApiResponse<Customer> adminUpdate(@PathVariable UUID id,
+    public ApiResponse<Customer> adminUpdate(@PathVariable(name = "id") UUID id,
                                              @Valid @RequestBody UpsertCustomerRequest req) {
         return ApiResponse.ok("Cập nhật hồ sơ khách hàng thành công", customerService.adminUpdate(id, req));
+    }
+
+    @GetMapping("/{id}/kyc-media")
+    public ApiResponse<List<KycMediaMetadataDto>> listKycMedia(@PathVariable(name = "id") UUID id) {
+        return ApiResponse.ok(customerService.listEncryptedMediaMetadata(id));
+    }
+
+    @GetMapping("/{id}/kyc-media/{mediaType}")
+    public ResponseEntity<byte[]> viewEncryptedKycMedia(@PathVariable(name = "id") UUID id,
+                                                        @PathVariable(name = "mediaType") String mediaType) {
+        DecryptedMedia media = customerService.viewDecryptedMediaAsAdmin(id, mediaType);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate, private")
+                .header("Pragma", "no-cache")
+                .contentType(MediaType.parseMediaType(media.contentType()))
+                .body(media.bytes());
     }
 }

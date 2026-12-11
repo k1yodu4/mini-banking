@@ -19,8 +19,8 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ApiResponse<AuthTokenResponse> register(@Valid @RequestBody RegisterRequest req) {
-        return ApiResponse.ok("Đăng ký thành công", authService.register(req));
+    public ApiResponse<AuthTokenResponse> register(@Valid @RequestBody RegisterEkycRequest req) {
+        return ApiResponse.ok("Đăng ký & định danh eKYC thành công", authService.register(req));
     }
 
     @PostMapping("/login")
@@ -51,18 +51,36 @@ public class AuthController {
         return ApiResponse.ok("Đổi mật khẩu thành công", null);
     }
 
+    @GetMapping("/2fa/status")
+    public ApiResponse<TotpStatusResponse> get2faStatus() {
+        return ApiResponse.ok(authService.get2faStatus());
+    }
+
     @PostMapping("/2fa/setup")
-    public ApiResponse<TotpSetupResponse> setup2fa() {
-        return ApiResponse.ok(authService.setup2fa());
+    public ApiResponse<OneTimeTotpSetupDto> setupOneTime2fa() {
+        return ApiResponse.ok(authService.revealOneTime2faSetup());
     }
 
     @PostMapping("/2fa/enable")
-    public ApiResponse<UserDto> enable2fa(@Valid @RequestBody TotpVerifyRequest req) {
-        return ApiResponse.ok("Kích hoạt xác thực 2 lớp thành công", authService.enable2fa(req));
+    public ApiResponse<Enable2faResponse> enable2fa(@Valid @RequestBody TotpVerifyRequest req) {
+        return ApiResponse.ok("Kích hoạt xác thực 2 lớp thành công. Vui lòng lưu lại Mã dự phòng!",
+                authService.confirmAndEnable2fa(req));
     }
 
     @PostMapping("/2fa/verify-transaction")
     public ApiResponse<StepUpTokenResponse> verifyTransactionOtp(@Valid @RequestBody TotpVerifyRequest req) {
         return ApiResponse.ok("Xác thực OTP thành công", authService.verifyTransactionOtp(req));
+    }
+
+    @PostMapping("/2fa/recover-with-backup")
+    public ApiResponse<OneTimeTotpSetupDto> recoverWithBackup(@Valid @RequestBody RecoverTotpWithBackupRequest req) {
+        return ApiResponse.ok("Đã tạo khóa TOTP mới (chỉ hiển thị 1 lần). Vui lòng quét QR và xác nhận!",
+                authService.recoverTotpWithBackupCode(req));
+    }
+
+    @PostMapping("/2fa/request-reset")
+    public ApiResponse<Void> requestAdminReset(@Valid @RequestBody RequestTotpResetRequest req) {
+        authService.requestAdminTotpReset(req);
+        return ApiResponse.ok("Đã gửi yêu cầu cấp lại 2FA tới Quản trị viên", null);
     }
 }

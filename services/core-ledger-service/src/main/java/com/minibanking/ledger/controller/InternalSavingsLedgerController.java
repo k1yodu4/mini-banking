@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/internal/ledger/savings")
+@RequestMapping("/api/v1/internal/ledger")
 public class InternalSavingsLedgerController {
 
     private final AccountLedgerService accountLedgerService;
@@ -22,19 +22,27 @@ public class InternalSavingsLedgerController {
         this.internalSecret = internalSecret;
     }
 
-    @PostMapping("/open")
+    @PostMapping("/account-requests/create-initial")
+    public ApiResponse<AccountOpeningRequestDto> createInitialAccountRequest(
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @Valid @RequestBody InternalInitialAccountRequest req) {
+        verifySecret(secret);
+        return ApiResponse.ok(accountLedgerService.internalCreateInitialRequest(req));
+    }
+
+    @PostMapping("/savings/open")
     public ApiResponse<InternalOpenSavingLedgerResponse> openAndFund(
-            @RequestHeader(value = "X-Internal-Secret", required = false) String secret,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @RequestHeader(name = "Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody InternalOpenSavingLedgerRequest req) {
         verifySecret(secret);
         return ApiResponse.ok(accountLedgerService.internalOpenAndFundSaving(idempotencyKey, req));
     }
 
-    @PostMapping("/settle")
+    @PostMapping("/savings/settle")
     public ApiResponse<InternalSettleSavingLedgerResponse> settle(
-            @RequestHeader(value = "X-Internal-Secret", required = false) String secret,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @RequestHeader(name = "Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody InternalSettleSavingLedgerRequest req) {
         verifySecret(secret);
         return ApiResponse.ok(accountLedgerService.internalSettleSaving(idempotencyKey, req));

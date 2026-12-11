@@ -1,8 +1,26 @@
-export default function Home() {
+"use client";
+
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { getStoredUser } from "@/lib/api";
+
+export default function HomePage() {
+  const router = useRouter();
+
+  useEffect(() => {
+    const user = getStoredUser();
+    if (!user) {
+      router.replace("/login");
+    } else if (user.role === "ADMIN") {
+      router.replace("/admin/reconciliation");
+    } else {
+      router.replace("/dashboard");
+    }
+  }, [router]);
+
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-8">
-      <h1 className="text-3xl font-bold">Mini Banking</h1>
-      <p className="mt-2 text-gray-600">Next.js Frontend is ready.</p>
-    </main>
+    <div className="flex min-h-screen items-center justify-center bg-slate-900 text-slate-300">
+      Đang điều hướng vào hệ thống Mini-Banking...
+    </div>
   );
 }

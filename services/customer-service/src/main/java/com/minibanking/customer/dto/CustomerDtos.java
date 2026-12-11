@@ -2,9 +2,14 @@ package com.minibanking.customer.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -14,7 +19,7 @@ public final class CustomerDtos {
 
     @Data
     public static class UpsertCustomerRequest {
-        private UUID userId; // Optional for /me, required when Admin creates profile for a user
+        private UUID userId;
 
         @NotBlank(message = "Số CCCD/CMND không được để trống")
         @Pattern(regexp = "\\d{9,12}", message = "Số CCCD/CMND phải gồm 9-12 chữ số")
@@ -32,5 +37,47 @@ public final class CustomerDtos {
         private String email;
 
         private String address;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalEkycRegisterRequest {
+        @NotNull
+        private UUID userId;
+
+        @NotBlank
+        private String nationalId;
+
+        @NotBlank
+        private String fullName;
+
+        private LocalDate dateOfBirth;
+        private String phone;
+        private String email;
+        private String address;
+
+        private Double faceMatchScore;
+        private String livenessActions;
+
+        // Data URL or Base64 encoded raw bytes
+        private String cccdFrontBase64;
+        private String liveSelfieBase64;
+        private String livenessVideoBase64;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class KycMediaMetadataDto {
+        private UUID id;
+        private String mediaType;
+        private String contentType;
+        private String encryptionAlgorithm;
+        private String sha256Checksum;
+        private long originalSizeBytes;
+        private Instant createdAt;
     }
 }

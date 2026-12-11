@@ -4,7 +4,7 @@ import com.lowagie.text.*;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
-import com.minibanking.ledger.entity.Account;
+import com.minibanking.ledger.dto.LedgerDtos.AccountDto;
 import com.minibanking.ledger.entity.EntryType;
 import com.minibanking.ledger.entity.LedgerEntry;
 import com.minibanking.ledger.entity.NormalBalance;
@@ -22,7 +22,6 @@ import java.text.DecimalFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -45,7 +44,7 @@ public class StatementService {
     @Data
     @Builder
     public static class StatementData {
-        private Account account;
+        private AccountDto account;
         private LocalDate fromDate;
         private LocalDate toDate;
         private BigDecimal openingBalance;
@@ -56,7 +55,7 @@ public class StatementService {
     }
 
     public StatementData buildStatement(Long accountId, LocalDate fromDate, LocalDate toDate) {
-        Account account = accountLedgerService.getAccountById(accountId);
+        AccountDto account = accountLedgerService.getAccountDtoById(accountId);
         LocalDate effectiveFrom = fromDate != null ? fromDate : LocalDate.now().minusMonths(1);
         LocalDate effectiveTo = toDate != null ? toDate : LocalDate.now();
 
@@ -110,7 +109,6 @@ public class StatementService {
     public byte[] exportCsv(Long accountId, LocalDate fromDate, LocalDate toDate) {
         StatementData data = buildStatement(accountId, fromDate, toDate);
         StringBuilder sb = new StringBuilder();
-        // UTF-8 BOM for Excel compatibility
         sb.append('\uFEFF');
         sb.append("SAO KE TAI KHOAN NGAN HANG MINI-BANKING\n");
         sb.append("So tai khoan,").append(escapeCsv(data.getAccount().getAccountNumber())).append("\n");
@@ -156,7 +154,7 @@ public class StatementService {
             doc.add(title);
 
             doc.add(new Paragraph("Account Number: " + data.getAccount().getAccountNumber()
-                    + "   |   Holder: " + data.getAccount().getAccountName()
+                    + "   |   Holder: " + toAsciiSafe(data.getAccount().getAccountName())
                     + "   |   Type: " + data.getAccount().getAccountType(), boldFont));
             doc.add(new Paragraph("Period: " + data.getFromDate() + " to " + data.getToDate()
                     + "   |   Currency: " + data.getAccount().getCurrency(), subFont));

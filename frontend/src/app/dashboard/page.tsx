@@ -1,0 +1,410 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import AppShell from "@/components/AppShell";
+import TransactionDetailModal from "@/components/TransactionDetailModal";
+import {
+  Account,
+  AccountOpeningRequestItem,
+  PageResponse,
+  Transaction,
+  TransactionDetailResponse,
+  apiFetch,
+  formatDateTime,
+  formatVnd,
+} from "@/lib/api";
+
+export default function DashboardPage() {
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [myRequests, setMyRequests] = useState<AccountOpeningRequestItem[]>([]);
+  const [recentTx, setRecentTx] = useState<Transaction[]>([]);
+  const [selectedDetail, setSelectedDetail] = useState<TransactionDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submittingReq, setSubmittingReq] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [accs, reqs, txPage] = await Promise.all([
+        apiFetch<Account[]>("/api/v1/accounts"),
+        apiFetch<AccountOpeningRequestItem[]>("/api/v1/account-requests/me"),
+        apiFetch<PageResponse<Transaction>>("/api/v1/transactions?page=0&size=8"),
+      ]);
+      setAccounts(accs);
+      setMyRequests(reqs);
+      setRecentTx(txPage.content);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể tải dữ liệu");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function handleSubmitAccountRequest() {
+    setError("");
+    setMsg("");
+    setSubmittingReq(true);
+    try {
+      await apiFetch<AccountOpeningRequestItem>("/api/v1/account-requests", {
+        method: "POST",
+        body: JSON.stringify({ requestedAccountType: "PAYMENT" }),
+      });
+      setMsg("Đã gửi yêu cầu mở Tài khoản Thanh toán! Vui lòng chờ Quản trị viên phê duyệt.");
+      await loadData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Gửi yêu cầu mở tài khoản thất bại");
+    } finally {
+      setSubmittingReq(false);
+    }
+  }
+
+  async function handleAccountStatus(acc: Account, status: "FROZEN" | "CLOSED") {
+    const label =
+      status === "FROZEN"
+        ? "khóa tạm thời (Freeze)"
+        : "đóng tài khoản (sẽ ẩn khỏi danh sách hoạt động và ngừng giao dịch)";
+    if (!confirm(`Bạn chắc chắn muốn ${label} tài khoản ${acc.accountNumber}?`)) return;
+    setError("");
+    setMsg("");
+    try {
+      await apiFetch(`/api/v1/accounts/${acc.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      setMsg(
+        status === "CLOSED"
+          ? `Đã đóng tài khoản ${acc.accountNumber}. Tài khoản đã được gỡ khỏi danh sách hoạt động.`
+          : `Đã khóa tạm thời tài khoản ${acc.accountNumber}.`
+      );
+      await loadData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể đổi trạng thái");
+    }
+  }
+
+  async function inspectTransaction(id: string) {
+    try {
+      const detail = await apiFetch<TransactionDetailResponse>(`/api/v1/transactions/${id}`);
+      setSelectedDetail(detail);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Lỗi tải chi tiết giao dịch");
+    }
+  }
+
+  const paymentTotal = accounts
+    .filter((a) => a.accountType === "PAYMENT")
+    .reduce((sum, a) => sum + Number(a.balance), 0);
+
+  const savingTotal = accounts
+    .filter((a) => a.accountType === "SAVINGS")
+    .reduce((sum, a) => sum + Number(a.balance), 0);
+
+  const hasActivePayment = accounts.some((a) => a.accountType === "PAYMENT");
+  const hasPendingRequest = myRequests.some((r) => r.status === "PENDING");
+
+  return (
+    <AppShell>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Tổng quan Tài khoản Hoạt động</h1>
+          <p className="text-sm text-slate-500">
+            Số dư khả dụng theo thời gian thực • Đồng bộ hồ sơ khách hàng gốc
+          </p>
+        </div>
+        <div className="flex gap-3">
+          <button
+            onClick={loadData}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Làm mới
+          </button>
+          <button
+            onClick={handleSubmitAccountRequest}
+            disabled={submittingReq}
+            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+          >
+            {submittingReq
+              ? "Đang gửi..."
+              : hasActivePayment
+              ? "Yêu cầu Mở TK Thanh toán"
+              : hasPendingRequest
+              ? "Đang chờ duyệt mở TK..."
+              : "+ Gửi Yêu cầu Mở TK Thanh toán"}
+          </button>
+        </div>
+      </div>
+
+      {msg && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {msg}
+        </div>
+      )}
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {/* Account Opening Requests Banner (Issues 1 & 2) */}
+      {myRequests.length > 0 && (
+        <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            Trạng thái Yêu cầu Mở Tài khoản của tôi
+          </div>
+          <div className="space-y-2">
+            {myRequests.slice(0, 3).map((r) => (
+              <div
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs"
+              >
+                <div>
+                  <span className="font-bold text-slate-800">
+                    Yêu cầu #{r.id} ({r.requestedAccountType})
+                  </span>{" "}
+                  <span className="text-slate-500">• Gửi lúc {formatDateTime(r.requestedAt)}</span>
+                  {r.status === "REJECTED" && r.rejectionReason && (
+                    <div className="mt-0.5 text-red-700 font-medium">
+                      Lý do từ chối: {r.rejectionReason}
+                    </div>
+                  )}
+                  {r.status === "APPROVED" && r.createdAccountNumber && (
+                    <div className="mt-0.5 text-emerald-700 font-medium">
+                      Đã cấp STK: <code className="font-mono font-bold">{r.createdAccountNumber}</code>{" "}
+                      (Duyệt bởi @{r.reviewedByUsername} lúc {formatDateTime(r.reviewedAt)})
+                    </div>
+                  )}
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-bold ${
+                    r.status === "PENDING"
+                      ? "bg-amber-100 text-amber-800"
+                      : r.status === "APPROVED"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-red-100 text-red-800"
+                  }`}
+                >
+                  {r.status === "PENDING"
+                    ? "ĐANG CHỜ DUYỆT"
+                    : r.status === "APPROVED"
+                    ? "ĐÃ DUYỆT"
+                    : "TỪ CHỐI"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Summary Cards */}
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 p-6 text-white shadow-lg">
+          <div className="text-xs font-semibold uppercase tracking-wider text-blue-200">
+            Tổng Số dư Thanh toán
+          </div>
+          <div className="mt-2 text-2xl font-bold">{formatVnd(paymentTotal)}</div>
+          <div className="mt-3 flex gap-2">
+            <Link
+              href="/transfer"
+              className="rounded-lg bg-white/20 px-3 py-1 text-xs font-semibold hover:bg-white/30"
+            >
+              Chuyển tiền ngay →
+            </Link>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white p-6 border border-slate-200 shadow-xs">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Tổng Số dư Tiết kiệm
+          </div>
+          <div className="mt-2 text-2xl font-bold text-emerald-700">{formatVnd(savingTotal)}</div>
+          <div className="mt-3">
+            <Link href="/savings" className="text-xs font-semibold text-blue-600 hover:underline">
+              Quản lý sổ tiết kiệm →
+            </Link>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white p-6 border border-slate-200 shadow-xs">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Tổng Tài sản Hoạt động
+          </div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">
+            {formatVnd(paymentTotal + savingTotal)}
+          </div>
+          <div className="mt-3 text-xs text-slate-500">
+            {accounts.length} tài khoản đang hoạt động
+          </div>
+        </div>
+      </div>
+
+      {/* Active Accounts List (Closed accounts hidden automatically - Issue 3) */}
+      <div className="mt-8">
+        <h2 className="text-lg font-bold text-slate-900 mb-3">Danh sách Tài khoản Đang hoạt động</h2>
+        {loading ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            Đang tải danh sách tài khoản...
+          </div>
+        ) : accounts.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            Bạn chưa có tài khoản hoạt động nào. Hãy gửi yêu cầu mở Tài khoản Thanh toán để Quản trị viên phê duyệt.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {accounts.map((acc) => (
+              <div
+                key={acc.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`rounded-md px-2.5 py-0.5 text-xs font-bold ${
+                        acc.accountType === "PAYMENT"
+                          ? "bg-blue-100 text-blue-800"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      {acc.accountType === "PAYMENT" ? "TK Thanh toán" : "TK Tiết kiệm"}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        acc.status === "ACTIVE"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                      }`}
+                    >
+                      {acc.status}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 font-mono text-lg font-bold text-slate-900">
+                    {acc.accountNumber}
+                  </div>
+                  <div className="text-xs font-medium text-slate-500">
+                    {acc.accountName} {acc.customerCode ? `(${acc.customerCode})` : ""}
+                  </div>
+
+                  <div className="mt-4 text-2xl font-bold text-slate-900">
+                    {formatVnd(acc.balance)}
+                  </div>
+                  {acc.accountType === "SAVINGS" && acc.interestRate && (
+                    <div className="mt-1 text-xs text-emerald-700">
+                      Kỳ hạn {acc.termMonths} tháng • Lãi suất{" "}
+                      {(Number(acc.interestRate) * 100).toFixed(2)}%/năm
+                    </div>
+                  )}
+                </div>
+
+                {acc.accountType === "PAYMENT" && acc.status === "ACTIVE" && (
+                  <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
+                    <button
+                      onClick={() => handleAccountStatus(acc, "FROZEN")}
+                      className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                    >
+                      Khóa TK (Freeze)
+                    </button>
+                    <button
+                      onClick={() => handleAccountStatus(acc, "CLOSED")}
+                      disabled={Number(acc.balance) !== 0}
+                      title={
+                        Number(acc.balance) !== 0
+                          ? "Chỉ có thể đóng tài khoản khi số dư bằng 0 VND"
+                          : "Đóng tài khoản"
+                      }
+                      className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40"
+                    >
+                      Đóng TK (Số dư = 0)
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Recent Transactions */}
+      <div className="mt-8">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg font-bold text-slate-900">Giao dịch gần đây</h2>
+          <Link href="/statements" className="text-sm font-semibold text-blue-600 hover:underline">
+            Xem tất cả & Xuất sao kê →
+          </Link>
+        </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Mã tham chiếu</th>
+                <th className="px-4 py-3">Loại GD</th>
+                <th className="px-4 py-3">Từ TK → Tới TK</th>
+                <th className="px-4 py-3 text-right">Số tiền</th>
+                <th className="px-4 py-3">Trạng thái</th>
+                <th className="px-4 py-3">Thời gian</th>
+                <th className="px-4 py-3"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {recentTx.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
+                    Chưa có giao dịch nào
+                  </td>
+                </tr>
+              ) : (
+                recentTx.map((tx) => (
+                  <tr key={tx.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-blue-700">
+                      {tx.referenceCode}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-medium">{tx.type}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                      {tx.sourceAccountNumber || "—"} → {tx.destinationAccountNumber || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900">
+                      {formatVnd(tx.amount)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          tx.status === "SUCCESS"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : tx.status === "REVERSED"
+                            ? "bg-purple-100 text-purple-800"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {tx.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-500">
+                      {formatDateTime(tx.createdAt)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => inspectTransaction(tx.id)}
+                        className="text-xs font-semibold text-blue-600 hover:underline"
+                      >
+                        Bút toán kép
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <TransactionDetailModal detail={selectedDetail} onClose={() => setSelectedDetail(null)} />
+    </AppShell>
+  );
+}

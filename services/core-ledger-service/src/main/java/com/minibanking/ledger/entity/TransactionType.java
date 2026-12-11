@@ -5,5 +5,6 @@ public enum TransactionType {
     INTERNAL_TRANSFER,
     SAVING_DEPOSIT,
     SAVING_SETTLEMENT,
-    REVERSAL
+    ADJUSTMENT,
+    REVERSAL // Preserved for legacy historical records only (Issue 8)
 }

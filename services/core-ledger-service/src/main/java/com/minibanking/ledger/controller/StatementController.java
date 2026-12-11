@@ -23,18 +23,18 @@ public class StatementController {
 
     @GetMapping
     public ApiResponse<StatementData> previewStatement(
-            @RequestParam Long accountId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam(name = "accountId") Long accountId,
+            @RequestParam(name = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(name = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
         return ApiResponse.ok(statementService.buildStatement(accountId, fromDate, toDate));
     }
 
     @GetMapping("/export")
     public ResponseEntity<byte[]> exportStatement(
-            @RequestParam Long accountId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @RequestParam(defaultValue = "PDF") String format) {
+            @RequestParam(name = "accountId") Long accountId,
+            @RequestParam(name = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(name = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(name = "format", defaultValue = "PDF") String format) {
         boolean isCsv = "CSV".equalsIgnoreCase(format);
         byte[] content = isCsv
                 ? statementService.exportCsv(accountId, fromDate, toDate)

@@ -34,16 +34,16 @@ public class SavingController {
 
     @PostMapping
     public ApiResponse<SavingDeposit> openSaving(
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(name = "Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody OpenSavingRequest req) {
         return ApiResponse.ok("Mở sổ tiết kiệm thành công", savingService.openSaving(idempotencyKey, req));
     }
 
     @PostMapping("/{id}/settle")
     public ApiResponse<SavingDeposit> settleSaving(
-            @PathVariable UUID id,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @RequestHeader(value = "X-Step-Up-Token", required = false) String stepUpToken,
+            @PathVariable(name = "id") UUID id,
+            @RequestHeader(name = "Idempotency-Key") String idempotencyKey,
+            @RequestHeader(name = "X-Step-Up-Token", required = false) String stepUpToken,
             @RequestBody(required = false) SettleSavingRequest req) {
         return ApiResponse.ok("Tất toán sổ tiết kiệm thành công",
                 savingService.settleSaving(id, idempotencyKey, stepUpToken, req != null ? req : new SettleSavingRequest()));

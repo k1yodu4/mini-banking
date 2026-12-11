@@ -4,8 +4,12 @@ server:
 spring:
   application:
     name: api-gateway
+  codec:
+    max-in-memory-size: 30MB
   cloud:
     gateway:
+      httpclient:
+        max-initial-line-length: 65536
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
       globalcors:
@@ -38,7 +42,7 @@ spring:
         - id: core-ledger-service
           uri: ${LEDGER_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/accounts/**, /api/v1/transactions/**, /api/v1/statements/**, /api/v1/reconciliation/**
+            - Path=/api/v1/accounts/**, /api/v1/account-requests/**, /api/v1/transactions/**, /api/v1/adjustments/**, /api/v1/statements/**, /api/v1/reconciliation/**
         - id: saving-service
           uri: ${SAVING_SERVICE_URL:http://localhost:8084}
           predicates:

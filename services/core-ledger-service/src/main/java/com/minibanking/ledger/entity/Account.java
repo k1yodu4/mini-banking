@@ -15,6 +15,7 @@ import java.util.UUID;
 @Table(name = "accounts", schema = "ledger", indexes = {
         @Index(name = "idx_acc_number", columnList = "account_number", unique = true),
         @Index(name = "idx_acc_user_id", columnList = "user_id"),
+        @Index(name = "idx_acc_customer_id", columnList = "customer_id"),
         @Index(name = "idx_acc_type", columnList = "account_type")
 })
 @Data
@@ -31,6 +32,9 @@ public class Account {
 
     @Column(name = "user_id")
     private UUID userId; // Null for SYSTEM accounts
+
+    @Column(name = "customer_id")
+    private UUID customerId; // Master reference to customer.customers.id (Issue 4)
 
     @Column(name = "account_name", nullable = false, length = 150)
     private String accountName;
@@ -58,6 +62,9 @@ public class Account {
 
     @Column(name = "term_months")
     private Integer termMonths;
+
+    @Column(name = "closed_at")
+    private Instant closedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

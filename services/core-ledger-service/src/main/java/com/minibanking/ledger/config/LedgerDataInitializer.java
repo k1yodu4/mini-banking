@@ -24,6 +24,8 @@ public class LedgerDataInitializer implements ApplicationRunner {
 
     public static final UUID CUSTOMER1_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
     public static final UUID CUSTOMER2_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+    public static final UUID CUSTOMER1_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
+    public static final UUID CUSTOMER2_ID = UUID.fromString("10000000-0000-0000-0000-000000000002");
 
     private final AccountRepository accountRepository;
     private final LedgerPostingEngine postingEngine;
@@ -51,9 +53,9 @@ public class LedgerDataInitializer implements ApplicationRunner {
                     NormalBalance.DEBIT
             );
 
-            seedDemoPaymentAccount(cashVault, "190200000001", CUSTOMER1_USER_ID,
+            seedDemoPaymentAccount(cashVault, "190200000001", CUSTOMER1_USER_ID, CUSTOMER1_ID,
                     "NGUYEN VAN AN", new BigDecimal("50000000.0000"));
-            seedDemoPaymentAccount(cashVault, "190200000002", CUSTOMER2_USER_ID,
+            seedDemoPaymentAccount(cashVault, "190200000002", CUSTOMER2_USER_ID, CUSTOMER2_ID,
                     "TRAN THI BINH", new BigDecimal("25000000.0000"));
         });
     }
@@ -78,12 +80,14 @@ public class LedgerDataInitializer implements ApplicationRunner {
     private void seedDemoPaymentAccount(Account cashVault,
                                         String accountNumber,
                                         UUID userId,
+                                        UUID customerId,
                                         String accountName,
                                         BigDecimal initialAmount) {
         if (accountRepository.findByAccountNumber(accountNumber).isEmpty()) {
             Account acc = Account.builder()
                     .accountNumber(accountNumber)
                     .userId(userId)
+                    .customerId(customerId)
                     .accountName(accountName)
                     .accountType(AccountType.PAYMENT)
                     .normalBalance(NormalBalance.CREDIT)
@@ -108,8 +112,7 @@ public class LedgerDataInitializer implements ApplicationRunner {
                                     .amount(initialAmount).description(desc).build(),
                             PostingLeg.builder().accountId(acc.getId()).entryType(EntryType.CREDIT)
                                     .amount(initialAmount).description(desc).build()
-                    ),
-                    false
+                    )
             );
             log.info("Seeded demo payment account {} ({}) with {} VND via double-entry ledger",
                     accountNumber, accountName, initialAmount);

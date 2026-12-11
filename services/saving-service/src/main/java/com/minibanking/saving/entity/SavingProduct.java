@@ -26,13 +26,19 @@ public class SavingProduct {
     private Integer termMonths;
 
     @Column(name = "annual_interest_rate", nullable = false, precision = 10, scale = 6)
-    private BigDecimal annualInterestRate; // e.g. 0.052000 for 5.2%/year
+    private BigDecimal annualInterestRate;
 
     @Column(name = "early_settlement_rate", nullable = false, precision = 10, scale = 6)
-    private BigDecimal earlySettlementRate; // e.g. 0.005000 for 0.5%/year
+    private BigDecimal earlySettlementRate;
 
     @Column(name = "min_amount", nullable = false, precision = 19, scale = 4)
     private BigDecimal minAmount;
+
+    @Column(name = "max_amount", precision = 19, scale = 4)
+    private BigDecimal maxAmount;
+
+    @Column(name = "multiple_amount", precision = 19, scale = 4)
+    private BigDecimal multipleAmount;
 
     @Column(nullable = false)
     private boolean active;

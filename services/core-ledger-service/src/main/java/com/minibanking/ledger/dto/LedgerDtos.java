@@ -1,5 +1,7 @@
 package com.minibanking.ledger.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.minibanking.common.dto.CustomerSummaryDto;
 import com.minibanking.ledger.entity.*;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
@@ -10,18 +12,134 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public final class LedgerDtos {
     private LedgerDtos() {
     }
 
-    @Data
-    public static class OpenPaymentAccountRequest {
-        private UUID userId; // Optional for Customer (uses own), required when Admin opens for customer
+    // --- Account DTOs unified with Customer Master Profile via customerId (Issue 4) ---
 
-        @NotBlank(message = "Tên chủ tài khoản không được để trống")
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class AccountDto {
+        private Long id;
+        private String accountNumber;
+        private UUID userId;
+        private UUID customerId;
+        private String customerCode;
+        private String nationalId;
+        private String phone;
+        private String email;
         private String accountName;
+        private AccountType accountType;
+        private NormalBalance normalBalance;
+        private AccountStatus status;
+        private BigDecimal balance;
+        private String currency;
+        private BigDecimal interestRate;
+        private Integer termMonths;
+        private Instant createdAt;
+
+        public static AccountDto from(Account acc, CustomerSummaryDto cust) {
+            // Issue 4: For customer accounts, resolve authoritative name & KYC fields from Customer profile via customerId
+            String displayName = (acc.getAccountType() != AccountType.SYSTEM && cust != null && cust.getFullName() != null)
+                    ? cust.getFullName()
+                    : acc.getAccountName();
+            return AccountDto.builder()
+                    .id(acc.getId())
+                    .accountNumber(acc.getAccountNumber())
+                    .userId(acc.getUserId())
+                    .customerId(cust != null ? cust.getId() : acc.getCustomerId())
+                    .customerCode(cust != null ? cust.getCustomerCode() : null)
+                    .nationalId(cust != null ? cust.getNationalId() : null)
+                    .phone(cust != null ? cust.getPhone() : null)
+                    .email(cust != null ? cust.getEmail() : null)
+                    .accountName(displayName)
+                    .accountType(acc.getAccountType())
+                    .normalBalance(acc.getNormalBalance())
+                    .status(acc.getStatus())
+                    .balance(acc.getBalance())
+                    .currency(acc.getCurrency())
+                    .interestRate(acc.getInterestRate())
+                    .termMonths(acc.getTermMonths())
+                    .createdAt(acc.getCreatedAt())
+                    .build();
+        }
+    }
+
+    // --- Dedicated Account Opening Request & Approval DTOs (Issues 1 & 2) ---
+
+    @Data
+    public static class SubmitAccountOpeningRequest {
+        private AccountType requestedAccountType = AccountType.PAYMENT;
+    }
+
+    @Data
+    public static class InternalInitialAccountRequest {
+        @NotNull
+        private UUID userId;
+        @NotNull
+        private UUID customerId;
+        private AccountType requestedAccountType = AccountType.PAYMENT;
+    }
+
+    @Data
+    public static class RejectAccountOpeningRequest {
+        @NotBlank(message = "Bắt buộc nhập lý do từ chối yêu cầu mở tài khoản")
+        @Size(max = 350, message = "Lý do từ chối tối đa 350 ký tự")
+        private String reason;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class AccountOpeningRequestDto {
+        private Long id;
+        private UUID userId;
+        private UUID customerId;
+        private String customerCode;
+        private String fullName;
+        private String nationalId;
+        private String phone;
+        private String email;
+        private AccountType requestedAccountType;
+        private String status; // PENDING, APPROVED, REJECTED
+        private Instant requestedAt;
+        private UUID reviewedByUserId;
+        private String reviewedByUsername;
+        private Instant reviewedAt;
+        private String rejectionReason;
+        private Long createdAccountId;
+        private String createdAccountNumber;
+
+        public static AccountOpeningRequestDto from(AccountOpeningRequest r, CustomerSummaryDto cust) {
+            return AccountOpeningRequestDto.builder()
+                    .id(r.getId())
+                    .userId(r.getUserId())
+                    .customerId(r.getCustomerId())
+                    .customerCode(cust != null ? cust.getCustomerCode() : null)
+                    .fullName(cust != null ? cust.getFullName() : "Khách hàng")
+                    .nationalId(cust != null ? cust.getNationalId() : null)
+                    .phone(cust != null ? cust.getPhone() : null)
+                    .email(cust != null ? cust.getEmail() : null)
+                    .requestedAccountType(r.getRequestedAccountType())
+                    .status(r.getStatus())
+                    .requestedAt(r.getRequestedAt())
+                    .reviewedByUserId(r.getReviewedByUserId())
+                    .reviewedByUsername(r.getReviewedByUsername())
+                    .reviewedAt(r.getReviewedAt())
+                    .rejectionReason(r.getRejectionReason())
+                    .createdAccountId(r.getCreatedAccountId())
+                    .createdAccountNumber(r.getCreatedAccountNumber())
+                    .build();
+        }
     }
 
     @Data
@@ -55,18 +173,41 @@ public final class LedgerDtos {
         private String description;
     }
 
+    // --- Maker-Checker Adjustment Request DTOs (Issue 8 replacement for Reversal) ---
+
     @Data
-    public static class ReverseTransactionRequest {
-        @NotBlank(message = "Lý do hoàn tác (đảo bút toán) không được để trống")
+    public static class CreateAdjustmentRequest {
+        private UUID referenceTransactionId;
+
+        @NotBlank(message = "Số tài khoản Ghi Nợ điều chỉnh không được để trống")
+        private String debitAccountNumber;
+
+        @NotBlank(message = "Số tài khoản Ghi Có điều chỉnh không được để trống")
+        private String creditAccountNumber;
+
+        @NotNull(message = "Số tiền điều chỉnh không được để trống")
+        @DecimalMin(value = "1.0000", message = "Số tiền điều chỉnh phải lớn hơn 0")
+        private BigDecimal amount;
+
+        @NotBlank(message = "Lý do điều chỉnh bắt buộc phải ghi rõ")
+        @Size(max = 350)
         private String reason;
     }
+
+    @Data
+    public static class ReviewAdjustmentRequest {
+        @NotBlank(message = "Ghi chú phê duyệt / lý do từ chối không được để trống")
+        @Size(max = 350)
+        private String reviewNote;
+    }
+
+    // --- Privacy-Safe Lookup & Transaction Detail DTOs (Issue 5: Never expose recipient balance!) ---
 
     @Data
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
     public static class AccountLookupResponse {
-        private Long id;
         private String accountNumber;
         private String accountName;
         private AccountType accountType;
@@ -77,12 +218,61 @@ public final class LedgerDtos {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
-    public static class TransactionDetailResponse {
-        private Transaction transaction;
-        private List<LedgerEntry> entries;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class LedgerEntryResponse {
+        private Long id;
+        private UUID transactionId;
+        private String referenceCode;
+        private Long accountId;
+        private String accountNumber;
+        private EntryType entryType;
+        private BigDecimal amount;
+        // NULL (omitted from JSON!) whenever requester is a Customer and does NOT own this account (Issue 5!)
+        private BigDecimal balanceAfter;
+        private String description;
+        private Instant createdAt;
+
+        public static LedgerEntryResponse from(LedgerEntry e, boolean isAdmin, Set<Long> ownedAccountIds) {
+            boolean canSeeBalance = isAdmin || (ownedAccountIds != null && ownedAccountIds.contains(e.getAccountId()));
+            return LedgerEntryResponse.builder()
+                    .id(e.getId())
+                    .transactionId(e.getTransactionId())
+                    .referenceCode(e.getReferenceCode())
+                    .accountId(e.getAccountId())
+                    .accountNumber(e.getAccountNumber())
+                    .entryType(e.getEntryType())
+                    .amount(e.getAmount())
+                    .balanceAfter(canSeeBalance ? e.getBalanceAfter() : null)
+                    .description(e.getDescription())
+                    .createdAt(e.getCreatedAt())
+                    .build();
+        }
     }
 
-    // Internal DTOs used by saving-service -> core-ledger-service
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TransactionDetailResponse {
+        private Transaction transaction;
+        private List<LedgerEntryResponse> entries;
+
+        public static TransactionDetailResponse of(Transaction tx,
+                                                   List<LedgerEntry> rawEntries,
+                                                   boolean isAdmin,
+                                                   Set<Long> ownedAccountIds) {
+            List<LedgerEntryResponse> safeEntries = rawEntries.stream()
+                    .map(e -> LedgerEntryResponse.from(e, isAdmin, ownedAccountIds))
+                    .toList();
+            return TransactionDetailResponse.builder()
+                    .transaction(tx)
+                    .entries(safeEntries)
+                    .build();
+        }
+    }
+
+    // --- Internal DTOs used by saving-service -> core-ledger-service ---
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -90,12 +280,13 @@ public final class LedgerDtos {
     public static class InternalOpenSavingLedgerRequest {
         @NotNull
         private UUID userId;
+        private UUID customerId;
         @NotNull
         private Long sourcePaymentAccountId;
         @NotBlank
         private String accountName;
         @NotNull
-        @DecimalMin(value = "100000.0000")
+        @DecimalMin(value = "10000.0000")
         private BigDecimal principalAmount;
         @NotNull
         private BigDecimal annualInterestRate;
@@ -132,6 +323,7 @@ public final class LedgerDtos {
         @NotNull
         private BigDecimal interestAmount;
         private String depositNumber;
+        private String stepUpJti;
     }
 
     @Data
@@ -145,7 +337,8 @@ public final class LedgerDtos {
         private Instant settledAt;
     }
 
-    // Reconciliation DTOs (FR-16)
+    // --- Grouped Reconciliation DTOs (Issue 7: SYSTEM, PAYMENT, SAVINGS + Grand Total) ---
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -155,6 +348,7 @@ public final class LedgerDtos {
         private String accountNumber;
         private String accountName;
         private AccountType accountType;
+        private AccountStatus status;
         private NormalBalance normalBalance;
         private BigDecimal storedBalance;
         private BigDecimal totalDebit;
@@ -168,14 +362,35 @@ public final class LedgerDtos {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class AccountGroupReconciliation {
+        private AccountType accountType;
+        private String groupLabel;
+        private NormalBalance normalBalance;
+        private int accountCount;
+        private int mismatchedCount;
+        private BigDecimal groupTotalDebit;
+        private BigDecimal groupTotalCredit;
+        private BigDecimal groupStoredBalance;
+        private BigDecimal groupComputedBalance;
+        private boolean matched;
+        private List<AccountReconciliationItem> accounts;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class ReconciliationReport {
         private Instant checkedAt;
         private BigDecimal systemTotalDebit;
         private BigDecimal systemTotalCredit;
+        private BigDecimal totalSystemAssetExpenseBalance;
+        private BigDecimal totalCustomerLiabilityBalance;
         private boolean systemBalanced;
         private int totalAccountsChecked;
         private int mismatchedAccountsCount;
         private boolean healthy;
+        private List<AccountGroupReconciliation> groups;
         private List<AccountReconciliationItem> accounts;
     }
 }

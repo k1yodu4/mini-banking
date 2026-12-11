@@ -1,0 +1,943 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
+import {
+  AuthTokenResponse,
+  Enable2faResponse,
+  OneTimeTotpSetupDto,
+  apiFetch,
+  saveSession,
+  updateStoredUser,
+} from "@/lib/api";
+import {
+  LivenessChallengeType,
+  analyzeVideoFrame,
+  computeFaceMatchScore,
+  extractFaceDescriptorFromImage,
+  generateRandomLivenessChallenges,
+  runVietnameseCccdOcr,
+} from "@/lib/ekyc";
+
+const CHALLENGE_LABELS: Record<LivenessChallengeType, string> = {
+  TURN_LEFT: "👈 Quay mặt từ từ sang TRÁI",
+  TURN_RIGHT: "👉 Quay mặt từ từ sang PHẢI",
+  BLINK: "😉 Chớp mắt / Nháy mắt 1 lần",
+};
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"login" | "register">("login");
+
+  // Login State
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+
+  // Registration Wizard Step: 1 = CCCD OCR & Form, 2 = Webcam Liveness & Face Match, 3 = One-Time TOTP & Backup Codes
+  const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
+  const [cccdPreview, setCccdPreview] = useState<string>("");
+  const [cccdCroppedFace, setCccdCroppedFace] = useState<string>("");
+  const [cccdDescriptor, setCccdDescriptor] = useState<Float32Array | null>(null);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrNote, setOcrNote] = useState("");
+
+  // Form fields (OCR auto-filled & editable)
+  const [regUsername, setRegUsername] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [nationalId, setNationalId] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [address, setAddress] = useState("");
+
+  // Step 2: Active Liveness & Face Match
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+
+  const [challenges, setChallenges] = useState<LivenessChallengeType[]>([]);
+  const [challengeIdx, setChallengeIdx] = useState(0);
+  const [livenessPhase, setLivenessPhase] = useState<
+    "IDLE" | "CHALLENGING" | "CAPTURING_CENTER" | "DONE"
+  >("IDLE");
+  const [liveStatusText, setLiveStatusText] = useState("");
+  const [liveSelfieDataUrl, setLiveSelfieDataUrl] = useState("");
+  const [livenessVideoBase64, setLivenessVideoBase64] = useState("");
+  const [faceMatchScore, setFaceMatchScore] = useState<number | null>(null);
+
+  // Step 3: One-Time TOTP QR & Backup Codes (Issue 10)
+  const [oneTimeTotp, setOneTimeTotp] = useState<OneTimeTotpSetupDto | null>(null);
+  const [totpQrUrl, setTotpQrUrl] = useState("");
+  const [totpConfirmCode, setTotpConfirmCode] = useState("");
+  const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, []);
+
+  function stopCamera() {
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const auth = await apiFetch<AuthTokenResponse>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      });
+      saveSession(auth);
+      router.push(auth.user.role === "ADMIN" ? "/admin/account-requests" : "/dashboard");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleCccdUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setOcrNote("");
+    setCccdDescriptor(null);
+    setCccdCroppedFace("");
+
+    const dataUrl = await readFileAsDataUrl(file);
+    setCccdPreview(dataUrl);
+    setOcrRunning(true);
+    setOcrNote("Đang phân tích ảnh chân dung trên CCCD & đọc chữ OCR...");
+
+    try {
+      const faceResult = await extractFaceDescriptorFromImage(dataUrl);
+      if (!faceResult) {
+        setError(
+          "Không phát hiện được ảnh chân dung khuôn mặt rõ nét trên ảnh CCCD. Vui lòng chọn ảnh mặt trước CCCD rõ nét."
+        );
+        setOcrRunning(false);
+        setOcrNote("");
+        return;
+      }
+      setCccdDescriptor(faceResult.descriptor);
+      setCccdCroppedFace(faceResult.croppedFaceDataUrl);
+
+      try {
+        const ocr = await runVietnameseCccdOcr(dataUrl);
+        if (ocr.nationalId) setNationalId(ocr.nationalId);
+        if (ocr.fullName) setFullName(ocr.fullName);
+        if (ocr.dateOfBirth) setDateOfBirth(ocr.dateOfBirth);
+        if (ocr.address) setAddress(ocr.address);
+        setOcrNote(
+          "✓ Đã trích xuất khuôn mặt CCCD & tự động điền OCR. Vui lòng kiểm tra và chỉnh sửa lại thông tin bên dưới nếu cần."
+        );
+      } catch {
+        setOcrNote(
+          "✓ Đã trích xuất ảnh chân dung CCCD thành công! Vui lòng kiểm tra và nhập đầy đủ các trường thông tin bên dưới."
+        );
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Lỗi xử lý ảnh CCCD");
+    } finally {
+      setOcrRunning(false);
+    }
+  }
+
+  function handleProceedToStep2(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!cccdPreview || !cccdDescriptor) {
+      setError("Vui lòng tải lên ảnh mặt trước CCCD có chân dung rõ nét.");
+      return;
+    }
+    if (!/^\d{9,12}$/.test(nationalId.trim())) {
+      setError("Số CCCD/CMND phải gồm từ 9 đến 12 chữ số.");
+      return;
+    }
+    if (regPassword.length < 6) {
+      setError("Mật khẩu phải từ 6 ký tự trở lên.");
+      return;
+    }
+    setRegStep(2);
+  }
+
+  async function startLivenessCamera() {
+    setError("");
+    setFaceMatchScore(null);
+    setLiveSelfieDataUrl("");
+    setLivenessVideoBase64("");
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 480, height: 360, facingMode: "user" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+
+      // Start low-bitrate MediaRecorder for encrypted liveness video storage (Issue 9)
+      recordedChunksRef.current = [];
+      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+        ? "video/webm;codecs=vp8"
+        : "video/webm";
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 220000 });
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      rec.start(300);
+      recorderRef.current = rec;
+
+      const randomSeq = generateRandomLivenessChallenges();
+      setChallenges(randomSeq);
+      setChallengeIdx(0);
+      setLivenessPhase("CHALLENGING");
+      setLiveStatusText(CHALLENGE_LABELS[randomSeq[0]]);
+
+      let currentStep = 0;
+      let baselineMaxEar = 0.28;
+      let busy = false;
+
+      timerRef.current = window.setInterval(async () => {
+        if (busy || !videoRef.current) return;
+        busy = true;
+        try {
+          if (currentStep < randomSeq.length) {
+            const metrics = await analyzeVideoFrame(videoRef.current, false);
+            if (!metrics.detected) {
+              setLiveStatusText("⚠ Đưa khuôn mặt vào chính giữa khung hình...");
+              return;
+            }
+            if (metrics.ear > baselineMaxEar) baselineMaxEar = metrics.ear;
+
+            const target = randomSeq[currentStep];
+            setLiveStatusText(`Thử thách ${currentStep + 1}/3: ${CHALLENGE_LABELS[target]}`);
+
+            // Mirrored selfie camera: user turning head to THEIR left yields yawRatio > 0.60; right yields < 0.40
+            const passed =
+              (target === "TURN_LEFT" && metrics.yawRatio > 0.59) ||
+              (target === "TURN_RIGHT" && metrics.yawRatio < 0.41) ||
+              (target === "BLINK" && metrics.ear < Math.max(0.22, baselineMaxEar * 0.77));
+
+            if (passed) {
+              currentStep++;
+              setChallengeIdx(currentStep);
+              if (currentStep >= randomSeq.length) {
+                setLivenessPhase("CAPTURING_CENTER");
+                setLiveStatusText("🎯 Tuyệt vời! Giờ hãy nhìn thẳng vào chính giữa camera...");
+              }
+            }
+          } else {
+            // Final step: capture centered frontal frame & compute 128-D face match against CCCD
+            const metrics = await analyzeVideoFrame(videoRef.current, true);
+            if (
+              metrics.detected &&
+              metrics.descriptor &&
+              metrics.yawRatio >= 0.42 &&
+              metrics.yawRatio <= 0.58
+            ) {
+              const canvas = document.createElement("canvas");
+              canvas.width = videoRef.current.videoWidth || 480;
+              canvas.height = videoRef.current.videoHeight || 360;
+              const ctx = canvas.getContext("2d");
+              if (ctx) ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+              const selfieUrl = canvas.toDataURL("image/jpeg", 0.85);
+              setLiveSelfieDataUrl(selfieUrl);
+
+              if (cccdDescriptor) {
+                const score = computeFaceMatchScore(cccdDescriptor, metrics.descriptor);
+                setFaceMatchScore(score);
+              }
+
+              // Finalize liveness video blob
+              if (recorderRef.current && recorderRef.current.state !== "inactive") {
+                recorderRef.current.onstop = async () => {
+                  const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+                  const videoUrl = await readFileAsDataUrl(blob);
+                  setLivenessVideoBase64(videoUrl);
+                };
+                recorderRef.current.stop();
+              }
+
+              setLivenessPhase("DONE");
+              setLiveStatusText("✓ Đã hoàn tất kiểm tra cử động & đối chiếu khuôn mặt!");
+              stopCamera();
+            }
+          }
+        } finally {
+          busy = false;
+        }
+      }, 180);
+    } catch (err: unknown) {
+      setError(
+        "Không thể truy cập Camera để xác thực khuôn mặt: " +
+          (err instanceof Error ? err.message : "Vui lòng cấp quyền Camera trên trình duyệt")
+      );
+    }
+  }
+
+  async function handleCompleteRegistration() {
+    if (!liveSelfieDataUrl || faceMatchScore === null) {
+      setError("Vui lòng hoàn tất quay xác thực khuôn mặt trước.");
+      return;
+    }
+    setError("");
+    setLoading(true);
+    try {
+      const auth = await apiFetch<AuthTokenResponse>("/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          username: regUsername.trim(),
+          password: regPassword,
+          nationalId: nationalId.trim(),
+          fullName: fullName.trim(),
+          dateOfBirth: dateOfBirth || null,
+          phone: phone.trim() || null,
+          email: email.trim() || null,
+          address: address.trim() || null,
+          cccdFrontBase64: cccdPreview,
+          liveSelfieBase64: liveSelfieDataUrl,
+          livenessVideoBase64: livenessVideoBase64 || null,
+          faceMatchScore,
+          livenessActions: challenges.join(","),
+          requestPaymentAccount: true,
+        }),
+      });
+      saveSession(auth);
+
+      if (auth.oneTimeTotpSetup) {
+        setOneTimeTotp(auth.oneTimeTotpSetup);
+        const qr = await QRCode.toDataURL(auth.oneTimeTotpSetup.otpAuthUri, {
+          width: 210,
+          margin: 1,
+        });
+        setTotpQrUrl(qr);
+        setRegStep(3);
+      } else {
+        router.push("/dashboard");
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Đăng ký thất bại");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleConfirmOneTimeTotp(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await apiFetch<Enable2faResponse>("/api/v1/auth/2fa/enable", {
+        method: "POST",
+        body: JSON.stringify({ otpCode: totpConfirmCode.trim() }),
+      });
+      updateStoredUser(res.user);
+      setBackupCodes(res.oneTimeBackupCodes);
+      // Clear secret from browser memory immediately after confirmation!
+      setOneTimeTotp(null);
+      setTotpQrUrl("");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Mã TOTP không chính xác");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function downloadBackupCodesTxt() {
+    if (!backupCodes) return;
+    const text =
+      `MINI-BANKING — 8 MÃ DỰ PHÒNG 2FA (MỖI MÃ CHỈ DÙNG ĐƯỢC 1 LẦN)\n` +
+      `Tài khoản: ${regUsername}\n` +
+      `--------------------------------------------------\n` +
+      backupCodes.join("\n") +
+      `\n`;
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `minibanking_backup_codes_${regUsername}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function fillDemo(u: string, p: string) {
+    setMode("login");
+    setUsername(u);
+    setPassword(p);
+    setError("");
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-4">
+      <div
+        className={`w-full ${
+          mode === "register" ? "max-w-2xl" : "max-w-md"
+        } rounded-3xl bg-white p-8 shadow-2xl transition-all`}
+      >
+        <div className="text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-xl font-bold text-white shadow-lg">
+            MB
+          </div>
+          <h1 className="mt-3 text-2xl font-bold text-slate-900">Mini-Banking Core</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Ngân hàng Số Sổ cái Ghi kép • Định danh eKYC & Bảo mật TOTP
+          </p>
+        </div>
+
+        {regStep !== 3 && (
+          <div className="mt-6 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                setMode("login");
+                setError("");
+              }}
+              className={`rounded-lg py-2 text-sm font-semibold transition ${
+                mode === "login" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              Đăng nhập
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("register");
+                setRegStep(1);
+                setError("");
+              }}
+              className={`rounded-lg py-2 text-sm font-semibold transition ${
+                mode === "register" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              Đăng ký mới (eKYC)
+            </button>
+          </div>
+        )}
+
+        {/* LOGIN TAB */}
+        {mode === "login" && (
+          <>
+            <form onSubmit={handleLogin} className="mt-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Tên đăng nhập</label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Nhập username"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Mật khẩu</label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              {error && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow hover:bg-blue-700 disabled:opacity-50"
+              >
+                {loading ? "Đang xử lý..." : "Đăng nhập vào hệ thống"}
+              </button>
+            </form>
+
+            <div className="mt-6 border-t border-slate-200 pt-4">
+              <div className="text-xs font-semibold text-slate-500 mb-2">
+                Tài khoản mẫu (Click điền nhanh):
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => fillDemo("customer1", "Customer@123")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-left hover:border-blue-400"
+                >
+                  <div className="font-bold text-slate-800">customer1</div>
+                  <div className="text-[11px] text-slate-500">Nguyễn Văn An</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fillDemo("customer2", "Customer@123")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-left hover:border-blue-400"
+                >
+                  <div className="font-bold text-slate-800">customer2</div>
+                  <div className="text-[11px] text-slate-500">Trần Thị Bình</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fillDemo("admin", "Admin@123")}
+                  className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-left hover:border-amber-400"
+                >
+                  <div className="font-bold text-amber-900">admin</div>
+                  <div className="text-[11px] text-amber-700">Quản trị viên (Maker)</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fillDemo("approver", "Admin@123")}
+                  className="rounded-lg border border-purple-200 bg-purple-50 p-2 text-left hover:border-purple-400"
+                >
+                  <div className="font-bold text-purple-900">approver</div>
+                  <div className="text-[11px] text-purple-700">Kiểm soát viên (Checker)</div>
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* REGISTER STEP 1: CCCD OCR + FORM */}
+        {mode === "register" && regStep === 1 && (
+          <form onSubmit={handleProceedToStep2} className="mt-6 space-y-4">
+            <div className="rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-blue-950">
+                    Bước 1/3: Tải ảnh mặt trước CCCD để đọc OCR tự động
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    Hệ thống trích xuất ảnh chân dung gốc & tự điền thông tin để bạn kiểm tra lại.
+                  </div>
+                </div>
+                <label className="cursor-pointer rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+                  {ocrRunning ? "Đang đọc OCR..." : "Chọn ảnh CCCD"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCccdUpload}
+                    className="hidden"
+                    disabled={ocrRunning}
+                  />
+                </label>
+              </div>
+
+              {cccdPreview && (
+                <div className="mt-3 flex items-center gap-4">
+                  <img
+                    src={cccdPreview}
+                    alt="CCCD Preview"
+                    className="h-24 w-38 rounded-lg border border-slate-300 object-cover"
+                  />
+                  {cccdCroppedFace && (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={cccdCroppedFace}
+                        alt="CCCD Portrait"
+                        className="h-16 w-16 rounded-full border-2 border-emerald-500 object-cover"
+                      />
+                      <span className="text-xs font-semibold text-emerald-700">
+                        Chân dung CCCD hợp lệ
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {ocrNote && (
+                <div className="mt-2 text-xs font-medium text-blue-800">{ocrNote}</div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Tên đăng nhập *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={regUsername}
+                  onChange={(e) => setRegUsername(e.target.value)}
+                  placeholder="nguyenvana"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Mật khẩu *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="Tối thiểu 6 ký tự"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Số CCCD / CMND (OCR) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nationalId}
+                  onChange={(e) => setNationalId(e.target.value.replace(/\D/g, ""))}
+                  placeholder="001099012345"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Họ và tên (OCR) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="NGUYỄN VĂN A"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Ngày sinh (OCR)
+                </label>
+                <input
+                  type="date"
+                  value={dateOfBirth}
+                  onChange={(e) => setDateOfBirth(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Số điện thoại</label>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0901234567"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Email</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="email@example.com"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Nơi thường trú (OCR)
+                </label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Địa chỉ trên CCCD"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={ocrRunning || !cccdDescriptor}
+              className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              Tiếp tục Bước 2: Xác thực Khuôn mặt & Đối chiếu CCCD →
+            </button>
+          </form>
+        )}
+
+        {/* REGISTER STEP 2: WEBCAM ACTIVE LIVENESS + FACE MATCH */}
+        {mode === "register" && regStep === 2 && (
+          <div className="mt-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Bước 2/3: Quay khuôn mặt Cử động ngẫu nhiên & Đối chiếu CCCD
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Ảnh & video được mã hóa chuẩn AES-256-GCM trên máy chủ, chỉ Quản trị viên mới có quyền giải mã kiểm chứng.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  setRegStep(1);
+                }}
+                className="text-xs font-semibold text-slate-600 hover:underline"
+              >
+                ← Quay lại
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-950 p-4 text-center text-white">
+              {livenessPhase !== "DONE" ? (
+                <>
+                  <video
+                    ref={videoRef}
+                    muted
+                    playsInline
+                    className="mx-auto h-60 w-80 -scale-x-100 rounded-xl bg-slate-900 object-cover border border-slate-700"
+                  />
+                  <div className="mt-3 text-sm font-bold text-amber-300">
+                    {liveStatusText || "Bấm nút bên dưới để bật Camera kiểm tra thực thể sống"}
+                  </div>
+                  {challenges.length > 0 && (
+                    <div className="mt-2 flex justify-center gap-2 text-xs">
+                      {challenges.map((c, idx) => (
+                        <span
+                          key={c}
+                          className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                            idx < challengeIdx
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : idx === challengeIdx
+                              ? "bg-blue-500 text-white"
+                              : "bg-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {idx < challengeIdx ? "✓ " : ""}
+                          {c === "TURN_LEFT"
+                            ? "Quay Trái"
+                            : c === "TURN_RIGHT"
+                            ? "Quay Phải"
+                            : "Chớp mắt"}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {livenessPhase === "IDLE" && (
+                    <button
+                      type="button"
+                      onClick={startLivenessCamera}
+                      className="mt-4 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                    >
+                      🎥 Bắt đầu Quay Xác thực Khuôn mặt
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3 py-2">
+                  <div className="flex items-center justify-center gap-6">
+                    <div>
+                      <img
+                        src={cccdCroppedFace}
+                        alt="CCCD"
+                        className="mx-auto h-24 w-24 rounded-full border-2 border-blue-400 object-cover"
+                      />
+                      <div className="mt-1 text-xs text-slate-400">Ảnh trên CCCD</div>
+                    </div>
+                    <div className="text-xl font-bold">⇄</div>
+                    <div>
+                      <img
+                        src={liveSelfieDataUrl}
+                        alt="Live Selfie"
+                        className="mx-auto h-24 w-24 -scale-x-100 rounded-full border-2 border-emerald-400 object-cover"
+                      />
+                      <div className="mt-1 text-xs text-slate-400">Khuôn mặt trực tiếp</div>
+                    </div>
+                  </div>
+
+                  {faceMatchScore !== null && (
+                    <div
+                      className={`mx-auto inline-block rounded-xl px-4 py-2 text-sm font-bold ${
+                        faceMatchScore >= 45
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                          : "bg-red-500/20 text-red-300 border border-red-500/40"
+                      }`}
+                    >
+                      Độ tương đồng khuôn mặt: {faceMatchScore}%{" "}
+                      {faceMatchScore >= 45 ? "(ĐẠT YÊU CẦU)" : "(KHÔNG KHỚP CCCD)"}
+                    </div>
+                  )}
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={startLivenessCamera}
+                      className="text-xs text-blue-400 underline"
+                    >
+                      Quay lại lần nữa
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={
+                loading ||
+                livenessPhase !== "DONE" ||
+                faceMatchScore === null ||
+                faceMatchScore < 45
+              }
+              onClick={handleCompleteRegistration}
+              className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {loading
+                ? "Đang mã hóa AES-256-GCM & Tạo tài khoản..."
+                : "Hoàn tất Đăng ký & Nhận Mã QR 2FA (1 lần)"}
+            </button>
+          </div>
+        )}
+
+        {/* REGISTER STEP 3: ONE-TIME TOTP QR + 8 BACKUP CODES (Issue 10) */}
+        {regStep === 3 && (
+          <div className="mt-6 space-y-4">
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+              <div className="font-bold text-sm">
+                🔐 Bước 3/3: Thiết lập Bảo mật 2 lớp TOTP — Chỉ hiển thị ĐÚNG 1 LẦN DUY NHẤT!
+              </div>
+              <p className="mt-1">
+                Vì lý do bảo mật, mã QR và khóa Secret dưới đây sẽ <strong>không bao giờ</strong> được
+                API trả lại nữa sau khi bạn rời khỏi màn hình này.
+              </p>
+            </div>
+
+            {!backupCodes && oneTimeTotp && (
+              <form onSubmit={handleConfirmOneTimeTotp} className="space-y-4">
+                <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 p-4">
+                  {totpQrUrl && (
+                    <img src={totpQrUrl} alt="One-Time TOTP QR" className="h-44 w-44 rounded-xl border p-2" />
+                  )}
+                  <div className="text-xs text-slate-600 text-center">
+                    Quét bằng <strong>Google Authenticator</strong> hoặc nhập khóa thủ công:
+                    <div className="mt-1 font-mono text-sm font-bold text-slate-900 bg-slate-100 px-3 py-1 rounded-lg">
+                      {oneTimeTotp.secret}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Nhập mã 6 chữ số trên điện thoại để xác nhận kích hoạt *
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    required
+                    value={totpConfirmCode}
+                    onChange={(e) => setTotpConfirmCode(e.target.value.replace(/\D/g, ""))}
+                    placeholder="000000"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-2.5 text-center font-mono text-xl font-bold tracking-[0.3em]"
+                  />
+                </div>
+
+                {error && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-sm text-red-700">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading || totpConfirmCode.length !== 6}
+                  className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {loading ? "Đang kích hoạt..." : "Xác nhận Mã 6 số & Nhận Mã Dự phòng"}
+                </button>
+              </form>
+            )}
+
+            {backupCodes && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+                  <div className="text-sm font-bold text-emerald-900">
+                    ✓ Đã kích hoạt 2FA TOTP! Hãy lưu lại 8 Mã Dự phòng (Backup Codes) dưới đây:
+                  </div>
+                  <p className="mt-1 text-xs text-emerald-800">
+                    Mỗi mã dự phòng chỉ sử dụng được <strong>1 lần</strong> khi bạn mất điện thoại.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {backupCodes.map((code) => (
+                      <div
+                        key={code}
+                        className="rounded-lg bg-white border border-emerald-200 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                      >
+                        {code}
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={downloadBackupCodesTxt}
+                    className="mt-3 rounded-lg border border-emerald-600 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    ⬇ Tải tệp Mã dự phòng (.txt)
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => router.push("/dashboard")}
+                  className="w-full rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800"
+                >
+                  Tôi đã lưu Mã dự phòng — Vào Ngân hàng Số →
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function readFileAsDataUrl(fileOrBlob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = (e) => reject(e);
+    reader.readAsDataURL(fileOrBlob);
+  });
+}

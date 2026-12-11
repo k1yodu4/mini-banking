@@ -13,7 +13,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "users", schema = "auth", indexes = {
         @Index(name = "idx_users_username", columnList = "username", unique = true),
-        @Index(name = "idx_users_email", columnList = "email")
+        @Index(name = "idx_users_customer_id", columnList = "customer_id")
 })
 @Data
 @Builder
@@ -22,6 +22,9 @@ import java.util.UUID;
 public class User {
     @Id
     private UUID id;
+
+    @Column(name = "customer_id")
+    private UUID customerId; // Master reference to customer.customers.id (Issue 4)
 
     @Column(nullable = false, unique = true, length = 60)
     private String username;
@@ -55,6 +58,18 @@ public class User {
     @Column(name = "totp_enabled", nullable = false)
     private boolean totpEnabled;
 
+    @Column(name = "totp_secret_shown")
+    private Boolean totpSecretShown;
+
+    @Column(name = "totp_confirmed_at")
+    private Instant totpConfirmedAt;
+
+    @Column(name = "last_used_totp_bucket")
+    private Long lastUsedTotpBucket;
+
+    @Column(name = "totp_reset_requested")
+    private Boolean totpResetRequested;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -76,6 +91,12 @@ public class User {
         }
         if (role == null) {
             role = Role.CUSTOMER;
+        }
+        if (totpSecretShown == null) {
+            totpSecretShown = false;
+        }
+        if (totpResetRequested == null) {
+            totpResetRequested = false;
         }
     }
 

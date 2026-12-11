@@ -51,6 +51,15 @@ public class Customer {
     @Column(name = "kyc_status", nullable = false, length = 20)
     private String kycStatus; // VERIFIED, PENDING
 
+    @Column(name = "face_match_score")
+    private Double faceMatchScore;
+
+    @Column(name = "liveness_actions", length = 150)
+    private String livenessActions;
+
+    @Column(name = "kyc_verified_at")
+    private Instant kycVerifiedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
