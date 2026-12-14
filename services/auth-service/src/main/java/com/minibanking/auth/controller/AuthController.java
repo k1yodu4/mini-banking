@@ -2,6 +2,7 @@ package com.minibanking.auth.controller;
 
 import com.minibanking.auth.dto.AuthDtos.*;
 import com.minibanking.auth.service.AuthService;
+import com.minibanking.auth.service.EmailOtpService;
 import com.minibanking.common.dto.ApiResponse;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -13,9 +14,24 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final EmailOtpService emailOtpService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, EmailOtpService emailOtpService) {
         this.authService = authService;
+        this.emailOtpService = emailOtpService;
+    }
+
+    @PostMapping("/send-email-otp")
+    public ApiResponse<Map<String, String>> sendEmailOtp(@RequestBody Map<String, String> body) {
+        String email = body.get("email");
+        emailOtpService.sendOtp(email);
+        return ApiResponse.ok("Đã gửi mã xác nhận tới Gmail (hiệu lực 5 phút)", Map.of("email", email));
+    }
+
+    @PostMapping("/verify-email-otp")
+    public ApiResponse<Map<String, Boolean>> verifyEmailOtp(@RequestBody Map<String, String> body) {
+        boolean ok = emailOtpService.verifyOtp(body.get("email"), body.get("code"));
+        return ApiResponse.ok("Xác nhận Gmail thành công", Map.of("verified", ok));
     }
 
     @PostMapping("/register")

@@ -111,10 +111,47 @@ export function generateRandomLivenessChallenges(): LivenessChallengeType[] {
 }
 
 export async function runVietnameseCccdOcr(imageDataUrl: string): Promise<OcrExtractedCccd> {
+  // Prefer Python PaddleOCR/RapidOCR service if running
+  const ocrUrl = process.env.NEXT_PUBLIC_OCR_URL || "http://localhost:8090/ocr/cccd";
+  try {
+    const res = await fetch(ocrUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: imageDataUrl }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as OcrExtractedCccd;
+      console.log("[CCCD OCR Python rawText]:\n", data.rawText);
+      return data;
+    }
+  } catch {
+    // Fallback to browser Tesseract.js if Python OCR service is not running
+  }
+
+  const processedUrl = await preprocessImageForOcr(imageDataUrl);
   const Tesseract = await import("tesseract.js");
-  const result = await Tesseract.recognize(imageDataUrl, "vie+eng");
+  const result = await Tesseract.recognize(processedUrl, "vie+eng");
   const text = result.data.text || "";
+  console.log("[CCCD OCR rawText]:\n", text);
   return parseVietnameseCccdText(text);
+}
+
+async function preprocessImageForOcr(imageDataUrl: string): Promise<string> {
+  try {
+    const img = await loadImageElement(imageDataUrl);
+    const scale = img.width < 1200 ? Math.min(2, 1200 / img.width) : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return imageDataUrl;
+
+    ctx.filter = "grayscale(100%) contrast(150%) brightness(105%)";
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return imageDataUrl;
+  }
 }
 
 function parseVietnameseCccdText(rawText: string): OcrExtractedCccd {
@@ -123,13 +160,19 @@ function parseVietnameseCccdText(rawText: string): OcrExtractedCccd {
     .map((l) => l.trim())
     .filter((l) => l.length > 1);
 
-  // 1. Extract 12-digit CCCD (or 9-digit CMND)
-  const idMatch = rawText.match(/\b(0\d{11}|\d{12}|\d{9})\b/);
+  // 1. Extract 12-digit CCCD (or 9-digit CMND) - handle spaces/O typos
+  const normalizedDigitsText = rawText.replace(/[Oo]/g, "0");
+  const idMatch =
+    normalizedDigitsText.match(/\b(0\d{11})\b/) ||
+    normalizedDigitsText.match(/\b(\d{12})\b/) ||
+    normalizedDigitsText.match(/\b(\d{9})\b/);
   const nationalId = idMatch ? idMatch[1] : "";
 
-  // 2. Extract Date of Birth (DD/MM/YYYY)
+  // 2. Extract Date of Birth (DD/MM/YYYY with tolerant separators)
   let dateOfBirth = "";
-  const dobMatch = rawText.match(/\b(0[1-9]|[12]\d|3[01])[\/\-](0[1-9]|1[0-2])[\/\-](19\d{2}|20[0-2]\d)\b/);
+  const dobMatch = normalizedDigitsText.match(
+    /\b(0[1-9]|[12]\d|3[01])\s*[\/\-\.\|]\s*(0[1-9]|1[0-2])\s*[\/\-\.\|]\s*(19\d{2}|20[0-2]\d)\b/
+  );
   if (dobMatch) {
     dateOfBirth = `${dobMatch[3]}-${dobMatch[2]}-${dobMatch[1]}`;
   }
@@ -138,7 +181,7 @@ function parseVietnameseCccdText(rawText: string): OcrExtractedCccd {
   let fullName = "";
   for (let i = 0; i < lines.length; i++) {
     const lower = lines[i].toLowerCase();
-    if (lower.includes("họ và tên") || lower.includes("full name") || lower.includes("ho va ten")) {
+    if (/h[ọo]\s*(,?\s*ch[ữư]\s*đ[ệe]m\s*)?v[àa]\s*t[êe]n|ho\s*va\s*ten|full\s*name/.test(lower)) {
       const colonParts = lines[i].split(":");
       if (colonParts.length > 1 && colonParts[1].trim().length >= 4) {
         fullName = cleanOcrName(colonParts[1]);
@@ -165,10 +208,11 @@ function parseVietnameseCccdText(rawText: string): OcrExtractedCccd {
   let address = "";
   for (let i = 0; i < lines.length; i++) {
     const lower = lines[i].toLowerCase();
-    if (lower.includes("thường trú") || lower.includes("residence") || lower.includes("thuong tru")) {
+    if (/th[ườuở]ng\s*tr[úu]|thuong\s*tru|place\s*of\s*residence|residence|đkhktt/.test(lower)) {
       const afterColon = lines[i].split(":")[1]?.trim() || "";
       const nextLine = i + 1 < lines.length ? lines[i + 1] : "";
-      address = [afterColon, nextLine].filter(Boolean).join(", ").trim();
+      const nextNextLine = i + 2 < lines.length && !/có giá trị|date of expiry/i.test(lines[i + 2]) ? lines[i + 2] : "";
+      address = [afterColon, nextLine, nextNextLine].filter(Boolean).join(", ").trim();
       break;
     }
   }

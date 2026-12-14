@@ -41,6 +41,12 @@ export default function LoginPage() {
   const [cccdDescriptor, setCccdDescriptor] = useState<Float32Array | null>(null);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrNote, setOcrNote] = useState("");
+  const [emailOtpCode, setEmailOtpCode] = useState("");
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailOtpVerified, setEmailOtpVerified] = useState(false);
+  const [emailOtpSending, setEmailOtpSending] = useState(false);
+  const [emailOtpVerifying, setEmailOtpVerifying] = useState(false);
+  const [emailOtpMsg, setEmailOtpMsg] = useState("");
 
   // Form fields (OCR auto-filled & editable)
   const [regUsername, setRegUsername] = useState("");
@@ -165,9 +171,59 @@ export default function LoginPage() {
     }
   }
 
+  async function handleSendEmailOtp() {
+    setError("");
+    setEmailOtpMsg("");
+    if (!email.trim()) {
+      setError("Vui lòng nhập địa chỉ Gmail trước khi gửi mã xác nhận.");
+      return;
+    }
+    setEmailOtpSending(true);
+    try {
+      await apiFetch("/api/v1/auth/send-email-otp", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setEmailOtpSent(true);
+      setEmailOtpVerified(false);
+      setEmailOtpMsg("Đã gửi mã xác nhận (hiệu lực 5 phút). Kiểm tra log auth-service nếu chưa cấu hình SMTP.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể gửi mã xác nhận Gmail");
+    } finally {
+      setEmailOtpSending(false);
+    }
+  }
+
+  async function handleVerifyEmailOtp() {
+    setError("");
+    setEmailOtpMsg("");
+    if (!emailOtpCode.trim()) {
+      setError("Vui lòng nhập mã xác nhận Gmail.");
+      return;
+    }
+    setEmailOtpVerifying(true);
+    try {
+      await apiFetch("/api/v1/auth/verify-email-otp", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim(), code: emailOtpCode.trim() }),
+      });
+      setEmailOtpVerified(true);
+      setEmailOtpMsg("✓ Gmail đã được xác nhận thành công.");
+    } catch (err) {
+      setEmailOtpVerified(false);
+      setError(err instanceof Error ? err.message : "Mã xác nhận Gmail không đúng hoặc đã hết hạn");
+    } finally {
+      setEmailOtpVerifying(false);
+    }
+  }
+
   function handleProceedToStep2(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (!emailOtpVerified) {
+      setError("Vui lòng gửi và xác nhận mã OTP Gmail trước khi sang bước tiếp theo.");
+      return;
+    }
     if (!cccdPreview || !cccdDescriptor) {
       setError("Vui lòng tải lên ảnh mặt trước CCCD có chân dung rõ nét.");
       return;
@@ -610,10 +666,11 @@ export default function LoginPage() {
                 <input
                   type="text"
                   required
+                  readOnly
                   value={nationalId}
                   onChange={(e) => setNationalId(e.target.value.replace(/\D/g, ""))}
                   placeholder="001099012345"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-sm text-slate-600 cursor-not-allowed"
                 />
               </div>
               <div>
@@ -623,10 +680,11 @@ export default function LoginPage() {
                 <input
                   type="text"
                   required
+                  readOnly
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="NGUYỄN VĂN A"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-600 cursor-not-allowed"
                 />
               </div>
               <div>
@@ -635,9 +693,10 @@ export default function LoginPage() {
                 </label>
                 <input
                   type="date"
+                  readOnly
                   value={dateOfBirth}
                   onChange={(e) => setDateOfBirth(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-600 cursor-not-allowed"
                 />
               </div>
               <div>
@@ -651,14 +710,53 @@ export default function LoginPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600">Email</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="email@example.com"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <label className="block text-xs font-semibold text-slate-600">Gmail *</label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailOtpVerified(false);
+                    }}
+                    placeholder="example@gmail.com"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendEmailOtp}
+                    disabled={emailOtpSending || !email.trim()}
+                    className="shrink-0 rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                  >
+                    {emailOtpSending ? "Đang gửi..." : "Gửi mã xác nhận"}
+                  </button>
+                </div>
+                {(emailOtpSent || emailOtpVerified) && (
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      value={emailOtpCode}
+                      onChange={(e) => setEmailOtpCode(e.target.value)}
+                      placeholder="Nhập mã xác nhận 6 số"
+                      disabled={emailOtpVerified}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyEmailOtp}
+                      disabled={emailOtpVerifying || emailOtpVerified || !emailOtpCode.trim()}
+                      className="shrink-0 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {emailOtpVerified ? "Đã xác nhận" : emailOtpVerifying ? "Đang kiểm tra..." : "Xác nhận"}
+                    </button>
+                  </div>
+                )}
+                {emailOtpMsg && (
+                  <p className={`mt-1 text-xs ${emailOtpVerified ? "text-emerald-700 font-medium" : "text-blue-700"}`}>
+                    {emailOtpMsg}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600">
@@ -666,10 +764,11 @@ export default function LoginPage() {
                 </label>
                 <input
                   type="text"
+                  readOnly
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="Địa chỉ trên CCCD"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-600 cursor-not-allowed"
                 />
               </div>
             </div>

@@ -51,6 +51,7 @@ public class AuthService {
     private final BackupCodeRepository backupCodeRepository;
     private final JwtUtil jwtUtil;
     private final AuditClient auditClient;
+    private final EmailOtpService emailOtpService;
     private final ObjectMapper objectMapper;
     private final RestClient customerClient;
     private final RestClient ledgerClient;
@@ -82,11 +83,13 @@ public class AuthService {
                        BackupCodeRepository backupCodeRepository,
                        JwtUtil jwtUtil,
                        AuditClient auditClient,
+                       EmailOtpService emailOtpService,
                        ObjectMapper objectMapper,
                        @Value("${app.services.customer-url:http://localhost:8082}") String customerUrl,
                        @Value("${app.services.ledger-url:http://localhost:8083}") String ledgerUrl,
                        @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
         this.userRepository = userRepository;
+        this.emailOtpService = emailOtpService;
         this.refreshTokenRepository = refreshTokenRepository;
         this.backupCodeRepository = backupCodeRepository;
         this.jwtUtil = jwtUtil;
@@ -103,6 +106,10 @@ public class AuthService {
         if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw BusinessException.conflict("USERNAME_EXISTS", "Tên đăng nhập đã tồn tại");
         }
+        if (!emailOtpService.isEmailVerified(req.getEmail())) {
+            throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
+        }
+        emailOtpService.consumeVerification(req.getEmail());
 
         // Issue 9: Verify face match score against CCCD portrait & active liveness challenges
         if (req.getFaceMatchScore() == null || req.getFaceMatchScore() < minFaceMatchScore) {
@@ -547,6 +554,10 @@ public class AuthService {
         if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw BusinessException.conflict("USERNAME_EXISTS", "Tên đăng nhập đã tồn tại");
         }
+        if (!emailOtpService.isEmailVerified(req.getEmail())) {
+            throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
+        }
+        emailOtpService.consumeVerification(req.getEmail());
 
         User user = User.builder()
                 .username(username)
