@@ -20,16 +20,23 @@ public class EmailOtpService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailOtpService.class);
     private static final long OTP_TTL_MINUTES = 5;
+    private static final long VERIFIED_TTL_MINUTES = 20;
+    private static final long RESEND_COOLDOWN_SECONDS = 60;
+    private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private static class OtpEntry {
         final String code;
-        final Instant expiresAt;
+        final Instant createdAt;
+        Instant expiresAt;
+        int failedAttempts;
         boolean verified;
 
-        OtpEntry(String code, Instant expiresAt) {
+        OtpEntry(String code, Instant createdAt, Instant expiresAt) {
             this.code = code;
+            this.createdAt = createdAt;
             this.expiresAt = expiresAt;
+            this.failedAttempts = 0;
             this.verified = false;
         }
     }
@@ -47,9 +54,17 @@ public class EmailOtpService {
             throw BusinessException.badRequest("EMAIL_INVALID", "Địa chỉ Gmail/Email không hợp lệ.");
         }
         String normalized = email.trim().toLowerCase();
+        Instant now = Instant.now();
+
+        OtpEntry existing = otpStore.get(normalized);
+        if (existing != null && !now.isAfter(existing.createdAt.plusSeconds(RESEND_COOLDOWN_SECONDS))) {
+            long waitSec = ChronoUnit.SECONDS.between(now, existing.createdAt.plusSeconds(RESEND_COOLDOWN_SECONDS));
+            throw BusinessException.badRequest("OTP_COOLDOWN",
+                    "Vui lòng đợi " + Math.max(1, waitSec) + " giây trước khi gửi lại mã.");
+        }
+
         String code = String.format("%06d", RANDOM.nextInt(1_000_000));
-        otpStore.put(normalized, new OtpEntry(code, Instant.now().plus(OTP_TTL_MINUTES, ChronoUnit.MINUTES)));
-        log.info("[EMAIL-OTP] Mã xác nhận cho {} là: {} (hết hạn sau {} phút)", normalized, code, OTP_TTL_MINUTES);
+        otpStore.put(normalized, new OtpEntry(code, now, now.plus(OTP_TTL_MINUTES, ChronoUnit.MINUTES)));
 
         if (mailSender != null && mailFrom != null && !mailFrom.isBlank()) {
             try {
@@ -59,10 +74,14 @@ public class EmailOtpService {
                 msg.setSubject("Mini-Banking - Mã xác nhận đăng ký tài khoản");
                 msg.setText("Mã xác nhận Gmail của bạn là: " + code + "\nMã có hiệu lực trong " + OTP_TTL_MINUTES + " phút.");
                 mailSender.send(msg);
-                log.info("[EMAIL-OTP] Đã gửi email tới {}", normalized);
+                log.info("[EMAIL-OTP] Đã gửi email xác nhận tới {}", normalized);
             } catch (Exception e) {
+                otpStore.remove(normalized);
                 log.error("[EMAIL-OTP] Lỗi gửi email tới {}: {}", normalized, e.getMessage());
+                throw BusinessException.badRequest("EMAIL_SEND_FAILED", "Không thể gửi email xác nhận. Vui lòng kiểm tra cấu hình SMTP.");
             }
+        } else {
+            log.info("[EMAIL-OTP] (Chưa cấu hình SMTP) Mã xác nhận cho {} là: {} (hết hạn sau {} phút)", normalized, code, OTP_TTL_MINUTES);
         }
     }
 
@@ -80,9 +99,15 @@ public class EmailOtpService {
             throw BusinessException.badRequest("OTP_EXPIRED", "Mã xác nhận đã hết hạn. Vui lòng gửi lại mã mới.");
         }
         if (!entry.code.equals(code.trim())) {
+            entry.failedAttempts++;
+            if (entry.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+                otpStore.remove(normalized);
+                throw BusinessException.badRequest("OTP_LOCKED", "Bạn đã nhập sai quá 5 lần. Vui lòng gửi lại mã mới.");
+            }
             throw BusinessException.badRequest("OTP_MISMATCH", "Mã xác nhận không đúng.");
         }
         entry.verified = true;
+        entry.expiresAt = Instant.now().plus(VERIFIED_TTL_MINUTES, ChronoUnit.MINUTES);
         return true;
     }
 

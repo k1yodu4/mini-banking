@@ -118,6 +118,7 @@ export async function runVietnameseCccdOcr(imageDataUrl: string): Promise<OcrExt
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ imageBase64: imageDataUrl }),
+      signal: AbortSignal.timeout(15000),
     });
     if (res.ok) {
       const data = (await res.json()) as OcrExtractedCccd;

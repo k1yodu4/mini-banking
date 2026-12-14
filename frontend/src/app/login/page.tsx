@@ -131,6 +131,10 @@ export default function LoginPage() {
     setOcrNote("");
     setCccdDescriptor(null);
     setCccdCroppedFace("");
+    setNationalId("");
+    setFullName("");
+    setDateOfBirth("");
+    setAddress("");
 
     const dataUrl = await readFileAsDataUrl(file);
     setCccdPreview(dataUrl);
@@ -157,11 +161,11 @@ export default function LoginPage() {
         if (ocr.dateOfBirth) setDateOfBirth(ocr.dateOfBirth);
         if (ocr.address) setAddress(ocr.address);
         setOcrNote(
-          "✓ Đã trích xuất khuôn mặt CCCD & tự động điền OCR. Vui lòng kiểm tra và chỉnh sửa lại thông tin bên dưới nếu cần."
+          "✓ Đã trích xuất khuôn mặt CCCD & tự động điền thông tin OCR. Vui lòng kiểm tra lại thông tin bên dưới."
         );
       } catch {
         setOcrNote(
-          "✓ Đã trích xuất ảnh chân dung CCCD thành công! Vui lòng kiểm tra và nhập đầy đủ các trường thông tin bên dưới."
+          "✓ Đã trích xuất ảnh chân dung CCCD thành công, nhưng không đọc được chữ OCR. Vui lòng thử lại với ảnh rõ nét hơn."
         );
       }
     } catch (err: unknown) {

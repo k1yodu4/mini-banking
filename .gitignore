@@ -21,3 +21,8 @@ data/
 .env
 .env*.local
 *.log
+
+# Python & TypeScript build artifacts
+__pycache__/
+*.py[cod]
+*.tsbuildinfo

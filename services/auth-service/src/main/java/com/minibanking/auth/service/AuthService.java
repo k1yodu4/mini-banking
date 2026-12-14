@@ -109,7 +109,6 @@ public class AuthService {
         if (!emailOtpService.isEmailVerified(req.getEmail())) {
             throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
         }
-        emailOtpService.consumeVerification(req.getEmail());
 
         // Issue 9: Verify face match score against CCCD portrait & active liveness challenges
         if (req.getFaceMatchScore() == null || req.getFaceMatchScore() < minFaceMatchScore) {
@@ -158,6 +157,7 @@ public class AuthService {
         );
 
         AuthTokenResponse tokenRes = issueTokenPair(user, createdCustomer, UUID.randomUUID());
+        emailOtpService.consumeVerification(req.getEmail());
         tokenRes.setOneTimeTotpSetup(OneTimeTotpSetupDto.builder()
                 .secret(secret)
                 .otpAuthUri(TotpUtil.buildOtpAuthUri("MiniBanking", user.getUsername(), secret))
@@ -557,7 +557,6 @@ public class AuthService {
         if (!emailOtpService.isEmailVerified(req.getEmail())) {
             throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
         }
-        emailOtpService.consumeVerification(req.getEmail());
 
         User user = User.builder()
                 .username(username)
