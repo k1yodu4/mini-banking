@@ -3,6 +3,7 @@ package com.minibanking.ledger.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.minibanking.common.dto.CustomerSummaryDto;
 import com.minibanking.ledger.entity.*;
+import com.minibanking.ledger.service.IdempotencyIgnore;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -284,6 +285,7 @@ public final class LedgerDtos {
         @NotNull
         private Long sourcePaymentAccountId;
         @NotBlank
+        @IdempotencyIgnore
         private String accountName;
         @NotNull
         @DecimalMin(value = "10000.0000")
@@ -311,6 +313,31 @@ public final class LedgerDtos {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class InternalCompensateOpenSavingRequest {
+        @NotNull
+        private UUID userId;
+        private String depositNumber;
+        private String reason;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCompensateOpenSavingResponse {
+        // COMPENSATED | ABORTED_BEFORE_EXECUTION
+        private String outcome;
+        private Long savingAccountId;
+        private UUID compensationTransactionId;
+        private String compensationReferenceCode;
+        private BigDecimal refundedAmount;
+        private Instant compensatedAt;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class InternalSettleSavingLedgerRequest {
         @NotNull
         private UUID userId;
@@ -323,6 +350,7 @@ public final class LedgerDtos {
         @NotNull
         private BigDecimal interestAmount;
         private String depositNumber;
+        @IdempotencyIgnore
         private String stepUpJti;
     }
 
@@ -335,6 +363,25 @@ public final class LedgerDtos {
         private String referenceCode;
         private BigDecimal totalPaidOut;
         private Instant settledAt;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCheckSettleStatusRequest {
+        @NotNull
+        private UUID userId;
+        private Long savingAccountId;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCheckSettleStatusResponse {
+        private boolean settled;
+        private InternalSettleSavingLedgerResponse result;
     }
 
     // --- Grouped Reconciliation DTOs (Issue 7: SYSTEM, PAYMENT, SAVINGS + Grand Total) ---

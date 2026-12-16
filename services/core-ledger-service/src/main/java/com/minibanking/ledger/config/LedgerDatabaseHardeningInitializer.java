@@ -93,6 +93,17 @@ public class LedgerDatabaseHardeningInitializer implements ApplicationRunner {
             log.warn("Note creating active payment account unique index (non-zero legacy duplicates may exist): {}", e.getMessage());
         }
 
+        // 5. Backfill status for legacy idempotency_records created prior to Distributed Saga hardening
+        try {
+            jdbcTemplate.execute("""
+                UPDATE ledger.idempotency_records
+                SET status = 'COMPLETED'
+                WHERE status IS NULL;
+                """);
+        } catch (Exception e) {
+            log.warn("Note backfilling idempotency_records.status: {}", e.getMessage());
+        }
+
         log.info("Installed PostgreSQL append-only trigger & unique account constraints (NFR 2.1 & Issue 2)");
     }
 }

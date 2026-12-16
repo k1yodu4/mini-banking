@@ -36,6 +36,10 @@ public class IdempotencyRecord {
     @Column(name = "response_body", nullable = false, columnDefinition = "TEXT")
     private String responseBody;
 
+    // COMPLETED (default / legacy null), COMPENSATED, ABORTED
+    @Column(name = "status", length = 30)
+    private String status;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -43,6 +47,9 @@ public class IdempotencyRecord {
     public void prePersist() {
         if (createdAt == null) {
             createdAt = Instant.now();
+        }
+        if (status == null) {
+            status = "COMPLETED";
         }
     }
 }

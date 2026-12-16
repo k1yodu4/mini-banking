@@ -39,6 +39,15 @@ public class InternalSavingsLedgerController {
         return ApiResponse.ok(accountLedgerService.internalOpenAndFundSaving(idempotencyKey, req));
     }
 
+    @PostMapping("/savings/open/compensate")
+    public ApiResponse<InternalCompensateOpenSavingResponse> compensateOpen(
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @RequestHeader(name = "Idempotency-Key") String openIdempotencyKey,
+            @Valid @RequestBody InternalCompensateOpenSavingRequest req) {
+        verifySecret(secret);
+        return ApiResponse.ok(accountLedgerService.internalCompensateOpenSaving(openIdempotencyKey, req));
+    }
+
     @PostMapping("/savings/settle")
     public ApiResponse<InternalSettleSavingLedgerResponse> settle(
             @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
@@ -46,6 +55,15 @@ public class InternalSavingsLedgerController {
             @Valid @RequestBody InternalSettleSavingLedgerRequest req) {
         verifySecret(secret);
         return ApiResponse.ok(accountLedgerService.internalSettleSaving(idempotencyKey, req));
+    }
+
+    @PostMapping("/savings/settle/status")
+    public ApiResponse<InternalCheckSettleStatusResponse> checkSettleStatus(
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @RequestHeader(name = "Idempotency-Key") String settleIdempotencyKey,
+            @Valid @RequestBody InternalCheckSettleStatusRequest req) {
+        verifySecret(secret);
+        return ApiResponse.ok(accountLedgerService.internalCheckSettleStatus(settleIdempotencyKey, req));
     }
 
     private void verifySecret(String secret) {

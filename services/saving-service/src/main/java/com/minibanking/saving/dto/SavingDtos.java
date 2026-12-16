@@ -48,6 +48,7 @@ public final class SavingDtos {
     }
 
     @Data
+    @Builder
     @NoArgsConstructor
     @AllArgsConstructor
     public static class InternalOpenLedgerRes {
@@ -56,6 +57,29 @@ public final class SavingDtos {
         private String sourcePaymentAccountNumber;
         private UUID transactionId;
         private String referenceCode;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCompensateOpenLedgerReq {
+        private UUID userId;
+        private String depositNumber;
+        private String reason;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCompensateOpenLedgerRes {
+        private String outcome;
+        private Long savingAccountId;
+        private UUID compensationTransactionId;
+        private String compensationReferenceCode;
+        private BigDecimal refundedAmount;
+        private Instant compensatedAt;
     }
 
     @Data
@@ -73,6 +97,7 @@ public final class SavingDtos {
     }
 
     @Data
+    @Builder
     @NoArgsConstructor
     @AllArgsConstructor
     public static class InternalSettleLedgerRes {
@@ -80,5 +105,23 @@ public final class SavingDtos {
         private String referenceCode;
         private BigDecimal totalPaidOut;
         private Instant settledAt;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCheckSettleStatusReq {
+        private UUID userId;
+        private Long savingAccountId;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InternalCheckSettleStatusRes {
+        private boolean settled;
+        private InternalSettleLedgerRes result;
     }
 }

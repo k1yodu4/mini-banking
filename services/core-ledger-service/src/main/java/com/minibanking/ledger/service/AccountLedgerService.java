@@ -692,6 +692,139 @@ public class AccountLedgerService {
     }
 
     @Transactional
+    public InternalCompensateOpenSavingResponse internalCompensateOpenSaving(String openIdempotencyKey,
+                                                                             InternalCompensateOpenSavingRequest req) {
+        if (openIdempotencyKey == null || openIdempotencyKey.isBlank()) {
+            throw BusinessException.badRequest("MISSING_IDEMPOTENCY_KEY", "Thiếu Idempotency-Key của giao dịch mở sổ cần bù trừ");
+        }
+        String cleanOpenKey = openIdempotencyKey.trim();
+        String actorId = req.getUserId().toString();
+        String compKey = "COMPENSATE:" + cleanOpenKey;
+
+        Optional<IdempotencyRecord> openRecOpt = idempotencyService.findRecordLocked(cleanOpenKey, actorId);
+        if (openRecOpt.isEmpty()) {
+            // Original /savings/open never committed (and cannot race thanks to transactional advisory lock).
+            // Write an ABORTED tombstone so any late-arriving packet for this openIdempotencyKey is rejected.
+            InternalCompensateOpenSavingResponse tombstoneRes = InternalCompensateOpenSavingResponse.builder()
+                    .outcome("ABORTED_BEFORE_EXECUTION")
+                    .compensatedAt(Instant.now())
+                    .build();
+            idempotencyService.saveRecord(cleanOpenKey, actorId, "INTERNAL_SAVING_OPEN",
+                    "ABORTED", tombstoneRes, IdempotencyService.STATUS_ABORTED);
+            return tombstoneRes;
+        }
+
+        IdempotencyRecord openRec = openRecOpt.get();
+        if (IdempotencyService.STATUS_ABORTED.equals(openRec.getStatus())) {
+            return InternalCompensateOpenSavingResponse.builder()
+                    .outcome("ABORTED_BEFORE_EXECUTION")
+                    .compensatedAt(openRec.getCreatedAt())
+                    .build();
+        }
+        if (IdempotencyService.STATUS_COMPENSATED.equals(openRec.getStatus())) {
+            Optional<IdempotencyRecord> compRecOpt = idempotencyService.findRecordLocked(compKey, actorId);
+            if (compRecOpt.isPresent()) {
+                return idempotencyService.deserializeResponse(
+                        compRecOpt.get().getResponseBody(), InternalCompensateOpenSavingResponse.class);
+            }
+            return InternalCompensateOpenSavingResponse.builder()
+                    .outcome("COMPENSATED")
+                    .compensatedAt(Instant.now())
+                    .build();
+        }
+
+        InternalOpenSavingLedgerResponse openRes = idempotencyService.deserializeResponse(
+                openRec.getResponseBody(), InternalOpenSavingLedgerResponse.class);
+        Transaction openTx = transactionRepository.findById(openRes.getTransactionId())
+                .orElseThrow(() -> new IllegalStateException("Không tìm thấy giao dịch mở sổ gốc " + openRes.getTransactionId()));
+
+        Long savingAccId = openRes.getSavingAccountId();
+        Long sourceAccId = openTx.getSourceAccountId();
+
+        // Lock both accounts in strictly ascending ID order (NFR 2.2) to prevent deadlocks & stale L1 cache
+        List<Long> orderedIds = java.util.stream.Stream.of(savingAccId, sourceAccId).distinct().sorted().toList();
+        for (Long id : orderedIds) {
+            accountRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản ID=" + id));
+        }
+
+        Account lockedSaving = accountRepository.findByIdForUpdate(savingAccId).orElseThrow();
+        if (lockedSaving.getStatus() == AccountStatus.CLOSED
+                && lockedSaving.getBalance().compareTo(BigDecimal.ZERO) == 0) {
+            InternalCompensateOpenSavingResponse alreadyClosedRes = InternalCompensateOpenSavingResponse.builder()
+                    .outcome("COMPENSATED")
+                    .savingAccountId(savingAccId)
+                    .refundedAmount(openTx.getAmount())
+                    .compensatedAt(lockedSaving.getClosedAt() != null ? lockedSaving.getClosedAt() : Instant.now())
+                    .build();
+            idempotencyService.updateStatus(openRec, IdempotencyService.STATUS_COMPENSATED);
+            idempotencyService.saveRecord(compKey, actorId, "INTERNAL_SAVING_OPEN_COMPENSATE",
+                    cleanOpenKey, alreadyClosedRes, IdempotencyService.STATUS_COMPLETED);
+            return alreadyClosedRes;
+        }
+
+        String depositLabel = (req.getDepositNumber() != null && !req.getDepositNumber().isBlank())
+                ? req.getDepositNumber()
+                : openRes.getSavingAccountNumber();
+        String desc = "Hoàn trả tự động (Saga Compensation) giao dịch mở sổ " + depositLabel
+                + " (Ref gốc: " + openRes.getReferenceCode() + ")";
+
+        PostedResult compPosted = postingEngine.postDoubleEntry(
+                TransactionType.ADJUSTMENT,
+                savingAccId,
+                sourceAccId,
+                openTx.getAmount(),
+                desc,
+                compKey,
+                "SAGA_COMPENSATION",
+                openTx.getId(),
+                List.of(
+                        PostingLeg.builder()
+                                .accountId(savingAccId)
+                                .entryType(EntryType.DEBIT)
+                                .amount(openTx.getAmount())
+                                .description(desc)
+                                .build(),
+                        PostingLeg.builder()
+                                .accountId(sourceAccId)
+                                .entryType(EntryType.CREDIT)
+                                .amount(openTx.getAmount())
+                                .description(desc)
+                                .build()
+                ),
+                true
+        );
+
+        lockedSaving.setStatus(AccountStatus.CLOSED);
+        lockedSaving.setClosedAt(Instant.now());
+        accountRepository.save(lockedSaving);
+
+        openTx.setReversedByTransactionId(compPosted.transaction().getId());
+        transactionRepository.save(openTx);
+
+        InternalCompensateOpenSavingResponse compRes = InternalCompensateOpenSavingResponse.builder()
+                .outcome("COMPENSATED")
+                .savingAccountId(savingAccId)
+                .compensationTransactionId(compPosted.transaction().getId())
+                .compensationReferenceCode(compPosted.transaction().getReferenceCode())
+                .refundedAmount(openTx.getAmount())
+                .compensatedAt(Instant.now())
+                .build();
+
+        idempotencyService.updateStatus(openRec, IdempotencyService.STATUS_COMPENSATED);
+        idempotencyService.saveRecord(compKey, actorId, "INTERNAL_SAVING_OPEN_COMPENSATE",
+                cleanOpenKey, compRes, IdempotencyService.STATUS_COMPLETED);
+
+        auditClient.logAction("SAVING_OPEN_COMPENSATED", "TRANSACTION",
+                compPosted.transaction().getReferenceCode(),
+                Map.of("originalReferenceCode", openRes.getReferenceCode()),
+                compPosted.transaction(),
+                desc + (req.getReason() != null ? " | Lý do: " + req.getReason() : ""));
+
+        return compRes;
+    }
+
+    @Transactional
     public InternalSettleSavingLedgerResponse internalSettleSaving(String idempotencyKey,
                                                                    InternalSettleSavingLedgerRequest req) {
         return idempotencyService.executeIdempotent(
@@ -701,6 +834,20 @@ public class AccountLedgerService {
                 req,
                 InternalSettleSavingLedgerResponse.class,
                 () -> {
+                    // Self-heal if savings account was already settled on ledger during a prior interrupted attempt
+                    Optional<Transaction> priorSettleTx = transactionRepository
+                            .findFirstBySourceAccountIdAndTypeAndStatusOrderByCreatedAtDesc(
+                                    req.getSavingAccountId(), TransactionType.SAVING_SETTLEMENT, TransactionStatus.SUCCESS);
+                    if (priorSettleTx.isPresent()) {
+                        Transaction settledTx = priorSettleTx.get();
+                        return InternalSettleSavingLedgerResponse.builder()
+                                .transactionId(settledTx.getId())
+                                .referenceCode(settledTx.getReferenceCode())
+                                .totalPaidOut(settledTx.getAmount())
+                                .settledAt(settledTx.getCreatedAt())
+                                .build();
+                    }
+
                     if (req.getStepUpJti() != null && !req.getStepUpJti().isBlank()) {
                         consumeStepUpJtiOnce(req.getStepUpJti(), req.getUserId(), "SAVING_SETTLE");
                     }
@@ -767,6 +914,47 @@ public class AccountLedgerService {
                             .build();
                 }
         );
+    }
+
+    @Transactional
+    public InternalCheckSettleStatusResponse internalCheckSettleStatus(String settleIdempotencyKey,
+                                                                       InternalCheckSettleStatusRequest req) {
+        String actorId = req.getUserId().toString();
+        Optional<IdempotencyRecord> recOpt = idempotencyService.findRecordLocked(settleIdempotencyKey, actorId);
+        if (recOpt.isPresent()) {
+            IdempotencyRecord rec = recOpt.get();
+            if (rec.getStatus() == null || IdempotencyService.STATUS_COMPLETED.equals(rec.getStatus())) {
+                InternalSettleSavingLedgerResponse cached = idempotencyService.deserializeResponse(
+                        rec.getResponseBody(), InternalSettleSavingLedgerResponse.class);
+                return InternalCheckSettleStatusResponse.builder()
+                        .settled(true)
+                        .result(cached)
+                        .build();
+            }
+        }
+
+        if (req.getSavingAccountId() != null) {
+            Optional<Transaction> priorSettleTx = transactionRepository
+                    .findFirstBySourceAccountIdAndTypeAndStatusOrderByCreatedAtDesc(
+                            req.getSavingAccountId(), TransactionType.SAVING_SETTLEMENT, TransactionStatus.SUCCESS);
+            if (priorSettleTx.isPresent()) {
+                Transaction tx = priorSettleTx.get();
+                return InternalCheckSettleStatusResponse.builder()
+                        .settled(true)
+                        .result(InternalSettleSavingLedgerResponse.builder()
+                                .transactionId(tx.getId())
+                                .referenceCode(tx.getReferenceCode())
+                                .totalPaidOut(tx.getAmount())
+                                .settledAt(tx.getCreatedAt())
+                                .build())
+                        .build();
+            }
+        }
+
+        return InternalCheckSettleStatusResponse.builder()
+                .settled(false)
+                .result(null)
+                .build();
     }
 
     // =========================================================================

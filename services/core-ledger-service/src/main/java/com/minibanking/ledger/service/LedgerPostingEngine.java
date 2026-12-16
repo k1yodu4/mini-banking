@@ -65,6 +65,31 @@ public class LedgerPostingEngine {
                                         String actor,
                                         UUID originalTransactionId,
                                         List<PostingLeg> rawLegs) {
+        return postDoubleEntry(
+                type,
+                primarySourceAccountId,
+                primaryDestinationAccountId,
+                headlineAmount,
+                description,
+                idempotencyKey,
+                actor,
+                originalTransactionId,
+                rawLegs,
+                false
+        );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PostedResult postDoubleEntry(TransactionType type,
+                                        Long primarySourceAccountId,
+                                        Long primaryDestinationAccountId,
+                                        BigDecimal headlineAmount,
+                                        String description,
+                                        String idempotencyKey,
+                                        String actor,
+                                        UUID originalTransactionId,
+                                        List<PostingLeg> rawLegs,
+                                        boolean allowFrozenForCompensation) {
         List<PostingLeg> legs = rawLegs.stream()
                 .filter(l -> l.getAmount() != null && l.getAmount().compareTo(BigDecimal.ZERO) > 0)
                 .toList();
@@ -113,7 +138,7 @@ public class LedgerPostingEngine {
         Map<PostingLeg, BigDecimal> legBalanceAfter = new IdentityHashMap<>();
         for (PostingLeg leg : legs) {
             Account acc = lockedAccounts.get(leg.getAccountId());
-            if (acc.getStatus() == AccountStatus.FROZEN) {
+            if (acc.getStatus() == AccountStatus.FROZEN && !allowFrozenForCompensation) {
                 throw BusinessException.badRequest("ACCOUNT_FROZEN",
                         "Tài khoản " + acc.getAccountNumber() + " đang bị khóa (FROZEN), không thể giao dịch");
             }

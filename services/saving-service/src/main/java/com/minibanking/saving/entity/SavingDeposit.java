@@ -14,7 +14,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "saving_deposits", schema = "saving", indexes = {
         @Index(name = "idx_sd_user_id", columnList = "user_id"),
-        @Index(name = "idx_sd_number", columnList = "deposit_number", unique = true)
+        @Index(name = "idx_sd_number", columnList = "deposit_number", unique = true),
+        @Index(name = "idx_sd_saga_status", columnList = "saga_status")
 })
 @Data
 @Builder
@@ -37,10 +38,11 @@ public class SavingDeposit {
     @Column(name = "source_payment_account_number", length = 30)
     private String sourcePaymentAccountNumber;
 
-    @Column(name = "saving_account_id", nullable = false)
+    // Nullable during OPENING Saga phase before Core Ledger allocates the savings account
+    @Column(name = "saving_account_id")
     private Long savingAccountId;
 
-    @Column(name = "saving_account_number", nullable = false, length = 30)
+    @Column(name = "saving_account_number", length = 30)
     private String savingAccountNumber;
 
     @Column(name = "product_id", nullable = false)
@@ -77,7 +79,10 @@ public class SavingDeposit {
     private LocalDate maturityDate;
 
     @Column(nullable = false, length = 20)
-    private String status; // ACTIVE, SETTLED
+    private String status; // OPENING, ACTIVE, SETTLED, FAILED
+
+    @Column(name = "saga_status", length = 30)
+    private String sagaStatus; // OPENING, OPEN_COMPENSATING, ACTIVE, SETTLING, SETTLED, COMPENSATED, FAILED
 
     @Column(name = "open_transaction_ref", length = 50)
     private String openTransactionRef;
@@ -85,8 +90,23 @@ public class SavingDeposit {
     @Column(name = "settle_transaction_ref", length = 50)
     private String settleTransactionRef;
 
-    @Column(name = "open_idempotency_key", unique = true, length = 120)
+    @Column(name = "open_idempotency_key", unique = true, length = 160)
     private String openIdempotencyKey;
+
+    @Column(name = "ledger_open_idempotency_key", unique = true, length = 120)
+    private String ledgerOpenIdempotencyKey;
+
+    @Column(name = "ledger_settle_idempotency_key", length = 120)
+    private String ledgerSettleIdempotencyKey;
+
+    @Column(name = "pending_dest_account_id")
+    private Long pendingDestAccountId;
+
+    @Column(name = "pending_settle_interest", precision = 19, scale = 4)
+    private BigDecimal pendingSettleInterest;
+
+    @Column(name = "failure_reason", length = 300)
+    private String failureReason;
 
     @Column(name = "settled_at")
     private Instant settledAt;
@@ -94,13 +114,38 @@ public class SavingDeposit {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
     @PrePersist
     public void prePersist() {
+        Instant now = Instant.now();
         if (createdAt == null) {
-            createdAt = Instant.now();
+            createdAt = now;
         }
+        updatedAt = now;
         if (status == null) {
             status = "ACTIVE";
         }
+        if (sagaStatus == null) {
+            sagaStatus = status;
+        }
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        updatedAt = Instant.now();
+    }
+
+    public String resolveLedgerOpenKey() {
+        return (ledgerOpenIdempotencyKey != null && !ledgerOpenIdempotencyKey.isBlank())
+                ? ledgerOpenIdempotencyKey
+                : "SAVING_OPEN:" + id;
+    }
+
+    public String resolveLedgerSettleKey() {
+        return (ledgerSettleIdempotencyKey != null && !ledgerSettleIdempotencyKey.isBlank())
+                ? ledgerSettleIdempotencyKey
+                : "SAVING_SETTLE:" + id;
     }
 }
