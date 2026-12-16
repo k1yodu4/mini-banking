@@ -29,6 +29,10 @@ const ADMIN_NAV: NavItem[] = [
   { href: "/admin/audit-logs", label: "Nhật ký Hệ thống (Audit)" },
 ];
 
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 15 phút không thao tác -> tự động đăng xuất
+const IDLE_WARNING_MS = 60 * 1000; // Cảnh báo trước 60 giây
+const LAST_ACTIVITY_KEY = "mb_last_activity";
+
 export default function AppShell({
   children,
   requireAdmin = false,
@@ -40,6 +44,8 @@ export default function AppShell({
   const pathname = usePathname();
   const [user, setUser] = useState<UserDto | null>(null);
   const [ready, setReady] = useState(false);
+  const [showIdleWarning, setShowIdleWarning] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(60);
 
   useEffect(() => {
     const stored = getStoredUser();
@@ -55,7 +61,7 @@ export default function AppShell({
     setReady(true);
   }, [router, requireAdmin]);
 
-  async function handleLogout() {
+  async function performLogout(reason?: string) {
     try {
       const rt = localStorage.getItem("mb_refresh_token");
       await apiFetch("/api/v1/auth/logout", {
@@ -65,10 +71,60 @@ export default function AppShell({
     } catch {
       // ignore network failure on logout
     } finally {
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
       clearSession();
-      router.push("/login");
+      router.push(reason ? `/login?reason=${reason}` : "/login");
     }
   }
+
+  async function handleLogout() {
+    await performLogout();
+  }
+
+  useEffect(() => {
+    if (!ready || !user) return;
+
+    const updateActivity = () => {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+      setShowIdleWarning(false);
+    };
+
+    // Initialize activity timestamp on mount
+    if (!localStorage.getItem(LAST_ACTIVITY_KEY)) {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+    }
+
+    const events: (keyof WindowEventMap)[] = [
+      "mousemove",
+      "mousedown",
+      "keydown",
+      "scroll",
+      "touchstart",
+      "click",
+    ];
+    events.forEach((ev) => window.addEventListener(ev, updateActivity, { passive: true }));
+
+    const interval = window.setInterval(() => {
+      const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || Date.now());
+      const idleMs = Date.now() - last;
+
+      if (idleMs >= IDLE_TIMEOUT_MS) {
+        window.clearInterval(interval);
+        performLogout("idle");
+      } else if (idleMs >= IDLE_TIMEOUT_MS - IDLE_WARNING_MS) {
+        const remaining = Math.max(1, Math.ceil((IDLE_TIMEOUT_MS - idleMs) / 1000));
+        setSecondsLeft(remaining);
+        setShowIdleWarning(true);
+      } else {
+        setShowIdleWarning(false);
+      }
+    }, 1000);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, updateActivity));
+      window.clearInterval(interval);
+    };
+  }, [ready, user]);
 
   if (!ready || !user) {
     return (
@@ -186,6 +242,38 @@ export default function AppShell({
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl p-6 sm:p-8">{children}</div>
       </main>
+
+      {/* Idle Timeout Warning Modal */}
+      {showIdleWarning && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-slate-900">Phiên làm việc sắp hết hạn</h3>
+            <p className="mt-2 text-sm text-slate-600">
+              Bạn đã không thao tác trong một khoảng thời gian. Hệ thống sẽ tự động đăng xuất sau{" "}
+              <span className="font-bold text-red-600">{secondsLeft} giây</span> để bảo vệ tài khoản.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => performLogout("idle")}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Đăng xuất ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+                  setShowIdleWarning(false);
+                }}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Tiếp tục làm việc
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

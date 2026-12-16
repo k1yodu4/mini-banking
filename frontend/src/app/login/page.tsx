@@ -83,8 +83,15 @@ export default function LoginPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [idleNotice, setIdleNotice] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("reason") === "idle") {
+        setIdleNotice(true);
+      }
+    }
     return () => stopCamera();
   }, []);
 
@@ -527,6 +534,12 @@ export default function LoginPage() {
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
+
+              {idleNotice && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-800">
+                  Phiên làm việc đã tự động đăng xuất do không có thao tác trong 15 phút. Vui lòng đăng nhập lại.
+                </div>
+              )}
 
               {error && (
                 <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700">
@@ -976,7 +989,13 @@ export default function LoginPage() {
                   />
                 </div>
 
-                {error && (
+                {idleNotice && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-800">
+                  Phiên làm việc đã tự động đăng xuất do không có thao tác trong 15 phút. Vui lòng đăng nhập lại.
+                </div>
+              )}
+
+              {error && (
                   <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-sm text-red-700">
                     {error}
                   </div>
