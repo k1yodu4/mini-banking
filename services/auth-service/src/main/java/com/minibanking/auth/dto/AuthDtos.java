@@ -27,6 +27,8 @@ public final class AuthDtos {
 
         @NotBlank(message = "Mật khẩu không được để trống")
         private String password;
+
+        private String otpCode;
     }
 
     @Data
@@ -207,6 +209,7 @@ public final class AuthDtos {
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class AuthTokenResponse {
+        private boolean requiresOtp;
         private String accessToken;
         private String refreshToken;
         private long expiresInSeconds;

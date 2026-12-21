@@ -97,6 +97,23 @@ public class CustomerService {
         return updateExisting(existing, req);
     }
 
+    @Transactional
+    public void adminDelete(UUID id) {
+        SecurityContext.requireAdmin();
+        Customer existing = customerRepository.findById(id)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy hồ sơ khách hàng"));
+        Map<String, Object> oldSnap = snapshot(existing);
+
+        List<KycMediaAsset> assets = mediaRepository.findByCustomerId(id);
+        if (!assets.isEmpty()) {
+            mediaRepository.deleteAll(assets);
+        }
+        customerRepository.delete(existing);
+
+        auditClient.logAction("CUSTOMER_DELETED", "CUSTOMER", id.toString(),
+                oldSnap, null, "Quản trị viên xóa hồ sơ khách hàng " + existing.getFullName());
+    }
+
     // --- eKYC Registration & Encrypted Media Vault (Issue 9) ---
 
     @Transactional

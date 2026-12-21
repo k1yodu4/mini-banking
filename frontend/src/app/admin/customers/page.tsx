@@ -94,6 +94,25 @@ export default function AdminCustomersPage() {
     }
   }
 
+  async function handleDeleteCustomer(c: CustomerProfile) {
+    if (
+      !confirm(
+        `Bạn chắc chắn muốn xóa hồ sơ khách hàng "${c.fullName}" (${c.customerCode})? Thao tác này sẽ xóa hồ sơ và dữ liệu eKYC liên quan.`
+      )
+    ) {
+      return;
+    }
+    setMsg("");
+    setError("");
+    try {
+      await apiFetch(`/api/v1/customers/${c.id}`, { method: "DELETE" });
+      setMsg(`Đã xóa hồ sơ khách hàng ${c.fullName} (${c.customerCode}) và ghi nhận Audit Log.`);
+      await loadCustomers();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Xóa hồ sơ thất bại");
+    }
+  }
+
   return (
     <AppShell requireAdmin>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -175,6 +194,12 @@ export default function AdminCustomersPage() {
                     className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                   >
                     Chỉnh sửa
+                  </button>
+                  <button
+                    onClick={() => handleDeleteCustomer(c)}
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  >
+                    Xóa
                   </button>
                 </td>
               </tr>

@@ -61,6 +61,12 @@ public class CustomerController {
         return ApiResponse.ok("Cập nhật hồ sơ khách hàng thành công", customerService.adminUpdate(id, req));
     }
 
+    @DeleteMapping("/{id}")
+    public ApiResponse<Void> adminDelete(@PathVariable(name = "id") UUID id) {
+        customerService.adminDelete(id);
+        return ApiResponse.ok("Đã xóa hồ sơ khách hàng thành công", null);
+    }
+
     @GetMapping("/{id}/kyc-media")
     public ApiResponse<List<KycMediaMetadataDto>> listKycMedia(@PathVariable(name = "id") UUID id) {
         return ApiResponse.ok(customerService.listEncryptedMediaMetadata(id));

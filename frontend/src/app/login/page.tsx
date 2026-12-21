@@ -33,6 +33,8 @@ export default function LoginPage() {
   // Login State
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [loginRequiresOtp, setLoginRequiresOtp] = useState(false);
+  const [loginOtpCode, setLoginOtpCode] = useState("");
 
   // Registration Wizard Step: 1 = CCCD OCR & Form, 2 = Webcam Liveness & Face Match, 3 = One-Time TOTP & Backup Codes
   const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
@@ -120,8 +122,17 @@ export default function LoginPage() {
     try {
       const auth = await apiFetch<AuthTokenResponse>("/api/v1/auth/login", {
         method: "POST",
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({
+          username,
+          password,
+          otpCode: loginRequiresOtp ? loginOtpCode.trim() : undefined,
+        }),
       });
+      if (auth.requiresOtp) {
+        setLoginRequiresOtp(true);
+        setLoading(false);
+        return;
+      }
       saveSession(auth);
       router.push(auth.user.role === "ADMIN" ? "/admin/account-requests" : "/dashboard");
     } catch (err: unknown) {
@@ -525,12 +536,44 @@ export default function LoginPage() {
                 <input
                   type="password"
                   required
+                  disabled={loginRequiresOtp}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                 />
               </div>
+
+              {loginRequiresOtp && (
+                <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-blue-900">
+                      Mã OTP từ Google Authenticator (hoặc Mã dự phòng) *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginRequiresOtp(false);
+                        setLoginOtpCode("");
+                        setError("");
+                      }}
+                      className="text-xs font-semibold text-slate-500 hover:underline"
+                    >
+                      Đổi tài khoản
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    maxLength={9}
+                    value={loginOtpCode}
+                    onChange={(e) => setLoginOtpCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
+                    placeholder="Nhập 6 số TOTP hoặc XXXX-XXXX"
+                    className="w-full rounded-xl border border-blue-300 bg-white px-3.5 py-2.5 text-center font-mono text-lg font-bold tracking-[0.2em] text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              )}
 
               {idleNotice && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-800">
@@ -549,7 +592,11 @@ export default function LoginPage() {
                 disabled={loading}
                 className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow hover:bg-blue-700 disabled:opacity-50"
               >
-                {loading ? "Đang xử lý..." : "Đăng nhập vào hệ thống"}
+                {loading
+                  ? "Đang xử lý..."
+                  : loginRequiresOtp
+                  ? "Xác nhận OTP & Đăng nhập"
+                  : "Đăng nhập vào hệ thống"}
               </button>
             </form>
           </>

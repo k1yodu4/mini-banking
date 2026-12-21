@@ -24,6 +24,7 @@ export interface OneTimeTotpSetupDto {
 }
 
 export interface AuthTokenResponse {
+  requiresOtp?: boolean;
   accessToken: string;
   refreshToken: string;
   expiresInSeconds: number;

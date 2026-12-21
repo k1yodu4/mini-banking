@@ -251,6 +251,15 @@ public class AuthService {
             throw BusinessException.unauthorized("Tên đăng nhập hoặc mật khẩu không chính xác");
         }
 
+        if (user.isTotpEnabled() && user.getTotpSecret() != null) {
+            if (req.getOtpCode() == null || req.getOtpCode().isBlank()) {
+                return AuthTokenResponse.builder()
+                        .requiresOtp(true)
+                        .build();
+            }
+            verifySingleUseTotpOrBackup(user, req.getOtpCode().trim(), "LOGIN");
+        }
+
         user.setFailedLoginAttempts(0);
         user.setLockedUntil(null);
         CustomerSummaryDto cust = resolveCustomerForUser(user);
@@ -263,7 +272,7 @@ public class AuthService {
 
         auditClient.logExplicit(user.getUsername(), user.getRole().name(), clientIp,
                 "USER_LOGIN", "USER", user.getId().toString(),
-                null, Map.of("username", user.getUsername(), "role", user.getRole()),
+                null, Map.of("username", user.getUsername(), "role", user.getRole(), "2faVerified", user.isTotpEnabled()),
                 "SUCCESS", "Đăng nhập thành công");
 
         return tokens;
@@ -443,36 +452,7 @@ public class AuthService {
         }
 
         String rawInput = req.getOtpCode().trim();
-        boolean usedBackup = false;
-
-        if (rawInput.matches("\\d{6}")) {
-            OptionalLong bucketOpt = TotpUtil.verifyAndMatchBucket(user.getTotpSecret(), rawInput);
-            if (bucketOpt.isEmpty()) {
-                auditOtpFailure(user, req.getScope(), "Mã TOTP 6 số không chính xác");
-                throw BusinessException.badRequest("INVALID_OTP", "Mã xác thực TOTP không chính xác");
-            }
-            long matchedBucket = bucketOpt.getAsLong();
-            if (user.getLastUsedTotpBucket() != null && matchedBucket <= user.getLastUsedTotpBucket()) {
-                auditOtpFailure(user, req.getScope(), "Phát hiện dùng lại mã TOTP cũ (Replay blocked)");
-                throw BusinessException.badRequest("OTP_ALREADY_USED",
-                        "Mã OTP này đã được sử dụng! Mỗi mã OTP chỉ dùng được đúng 1 lần, vui lòng đợi mã 6 số tiếp theo.");
-            }
-            user.setLastUsedTotpBucket(matchedBucket);
-            userRepository.save(user);
-        } else {
-            // Single-use Backup Recovery Code
-            String normalizedBackup = normalizeBackupCode(rawInput);
-            BackupCode bc = backupCodeRepository.findByUserIdAndCodeHashAndUsedFalse(user.getId(), sha256(normalizedBackup))
-                    .orElseThrow(() -> {
-                        auditOtpFailure(user, req.getScope(), "Mã dự phòng không hợp lệ hoặc đã dùng");
-                        return BusinessException.badRequest("INVALID_BACKUP_CODE",
-                                "Mã dự phòng không chính xác hoặc đã được sử dụng");
-                    });
-            bc.setUsed(true);
-            bc.setUsedAt(Instant.now());
-            backupCodeRepository.save(bc);
-            usedBackup = true;
-        }
+        boolean usedBackup = verifySingleUseTotpOrBackup(user, rawInput, req.getScope());
 
         String scope = (req.getScope() != null && !req.getScope().isBlank()) ? req.getScope().trim().toUpperCase() : "ANY";
         String stepUpJwt = jwtUtil.generateStepUpToken(user.getId(), user.getUsername(), user.getRole(), scope, stepUpTtlSeconds);
@@ -483,6 +463,37 @@ public class AuthService {
                 .scope(scope)
                 .usedBackupCode(usedBackup)
                 .build();
+    }
+
+    private boolean verifySingleUseTotpOrBackup(User user, String rawInput, String scope) {
+        if (rawInput.matches("\\d{6}")) {
+            OptionalLong bucketOpt = TotpUtil.verifyAndMatchBucket(user.getTotpSecret(), rawInput);
+            if (bucketOpt.isEmpty()) {
+                auditOtpFailure(user, scope, "Mã TOTP 6 số không chính xác");
+                throw BusinessException.badRequest("INVALID_OTP", "Mã xác thực TOTP không chính xác");
+            }
+            long matchedBucket = bucketOpt.getAsLong();
+            if (user.getLastUsedTotpBucket() != null && matchedBucket <= user.getLastUsedTotpBucket()) {
+                auditOtpFailure(user, scope, "Phát hiện dùng lại mã TOTP cũ (Replay blocked)");
+                throw BusinessException.badRequest("OTP_ALREADY_USED",
+                        "Mã OTP này đã được sử dụng! Mỗi mã OTP chỉ dùng được đúng 1 lần, vui lòng đợi mã 6 số tiếp theo.");
+            }
+            user.setLastUsedTotpBucket(matchedBucket);
+            userRepository.save(user);
+            return false;
+        } else {
+            String normalizedBackup = normalizeBackupCode(rawInput);
+            BackupCode bc = backupCodeRepository.findByUserIdAndCodeHashAndUsedFalse(user.getId(), sha256(normalizedBackup))
+                    .orElseThrow(() -> {
+                        auditOtpFailure(user, scope, "Mã dự phòng không hợp lệ hoặc đã dùng");
+                        return BusinessException.badRequest("INVALID_BACKUP_CODE",
+                                "Mã dự phòng không chính xác hoặc đã được sử dụng");
+                    });
+            bc.setUsed(true);
+            bc.setUsedAt(Instant.now());
+            backupCodeRepository.save(bc);
+            return true;
+        }
     }
 
     @Transactional
