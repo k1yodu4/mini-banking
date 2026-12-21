@@ -22,6 +22,7 @@ export default function SavingsPage() {
   const [principal, setPrincipal] = useState("500000");
   const [simulateMaturity, setSimulateMaturity] = useState(true);
 
+  const [earlyWarningDeposit, setEarlyWarningDeposit] = useState<SavingDeposit | null>(null);
   const [settlingDeposit, setSettlingDeposit] = useState<SavingDeposit | null>(null);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
@@ -42,7 +43,7 @@ export default function SavingsPage() {
   }, [sourceAccId, selectedProductId]);
 
   useEffect(() => {
-    loadAll().catch(() => {});
+    loadAll().catch(() => { });
   }, [loadAll]);
 
   const chosenProduct = products.find((p) => p.id === Number(selectedProductId));
@@ -211,11 +212,10 @@ export default function SavingsPage() {
                     key={p.id}
                     type="button"
                     onClick={() => setSelectedProductId(p.id)}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      active
+                    className={`rounded-xl border p-3 text-left transition ${active
                         ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600"
                         : "border-slate-200 hover:bg-slate-50"
-                    }`}
+                      }`}
                   >
                     <div className="text-sm font-bold text-slate-900">{p.termMonths} Tháng</div>
                     <div className="text-xs font-semibold text-emerald-700">
@@ -269,7 +269,7 @@ export default function SavingsPage() {
                 checked={simulateMaturity}
                 onChange={(e) => setSimulateMaturity(e.target.checked)}
               />
-              <span>Mô phỏng đáo hạn khi tất toán (Nhận đủ lãi kỳ hạn để kiểm thử FR-11)</span>
+              <span>Mô phỏng đáo hạn khi tất toán </span>
             </label>
           </div>
 
@@ -290,11 +290,10 @@ export default function SavingsPage() {
                         {dep.depositNumber}
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                          dep.status === "ACTIVE"
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${dep.status === "ACTIVE"
                             ? "bg-emerald-100 text-emerald-800"
                             : "bg-slate-200 text-slate-700"
-                        }`}
+                          }`}
                       >
                         {dep.status}
                       </span>
@@ -325,10 +324,22 @@ export default function SavingsPage() {
 
                     {dep.status === "ACTIVE" && (
                       <button
-                        onClick={() => setSettlingDeposit(dep)}
-                        className="mt-2 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                        onClick={() => {
+                          if (simulateMaturity) {
+                            setSettlingDeposit(dep);
+                          } else {
+                            setEarlyWarningDeposit(dep);
+                          }
+                        }}
+                        className={`mt-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white ${
+                          simulateMaturity
+                            ? "bg-emerald-600 hover:bg-emerald-700"
+                            : "bg-amber-600 hover:bg-amber-700"
+                        }`}
                       >
-                        Tất toán sổ (OTP)
+                        {simulateMaturity
+                          ? "Tất toán đáo hạn (OTP)"
+                          : "Rút trước hạn (OTP)"}
                       </button>
                     )}
                   </div>
@@ -339,10 +350,85 @@ export default function SavingsPage() {
         </div>
       </div>
 
+      {/* Early Withdrawal Warning Modal before OTP */}
+      {earlyWarningDeposit && (() => {
+        const principalNum = Number(earlyWarningDeposit.principalAmount);
+        const earlyRateNum = Number(earlyWarningDeposit.earlySettlementRate || 0.005);
+        const startMs = new Date(earlyWarningDeposit.startDate).getTime();
+        const daysHeld = Math.max(0, Math.floor((Date.now() - startMs) / 86400000));
+        const earlyInterest = (principalNum * earlyRateNum * daysHeld) / 365;
+        const totalActual = principalNum + earlyInterest;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 shadow-2xl space-y-4">
+              <div className="flex items-center gap-2 text-amber-700">
+                <span className="text-xl">⚠️</span>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Cảnh báo Rút tiết kiệm trước hạn
+                </h3>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-950 space-y-2">
+                <p>
+                  Sổ <strong>{earlyWarningDeposit.depositNumber}</strong> chưa đến ngày đáo hạn (
+                  {earlyWarningDeposit.maturityDate}). Nếu rút sớm, lãi suất sẽ chỉ còn{" "}
+                  <strong className="text-red-600">
+                    {(earlyRateNum * 100).toFixed(2)}%/năm
+                  </strong>{" "}
+                  (thay vì {(Number(earlyWarningDeposit.annualInterestRate) * 100).toFixed(2)}%/năm).
+                </p>
+                <div className="border-t border-amber-200 pt-2 space-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <span>Tiền gốc:</span>
+                    <strong>{formatVnd(principalNum)}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Lãi rút sớm ({daysHeld} ngày thực gửi):</span>
+                    <strong>+{formatVnd(earlyInterest)}</strong>
+                  </div>
+                  <div className="flex justify-between text-sm font-bold text-blue-800 pt-1 border-t border-amber-200">
+                    <span>Số tiền thực tế nhận về:</span>
+                    <span>{formatVnd(totalActual)}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEarlyWarningDeposit(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = earlyWarningDeposit;
+                    setEarlyWarningDeposit(null);
+                    setSettlingDeposit(target);
+                  }}
+                  className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+                >
+                  Tiếp tục xác thực OTP →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       <OtpModal
         open={Boolean(settlingDeposit)}
         scope="SAVING_SETTLE"
-        title={`Xác thực OTP Tất toán sổ ${settlingDeposit?.depositNumber || ""}`}
+        title={
+          simulateMaturity
+            ? `Tất toán đáo hạn sổ ${settlingDeposit?.depositNumber || ""}`
+            : `Rút trước hạn sổ ${settlingDeposit?.depositNumber || ""}`
+        }
+        subtitle={
+          simulateMaturity
+            ? "Đang bật chế độ Mô phỏng đáo hạn: Bạn sẽ nhận đủ Gốc + Lãi kỳ hạn. Nhập mã OTP 6 số để xác nhận."
+            : "Rút tiền trước hạn giữa kỳ: Tiền gốc sẽ được hoàn về Tài khoản Thanh toán kèm lãi suất không kỳ hạn (0.5%/năm theo số ngày thực gửi). Nhập mã OTP 6 số để xác nhận."
+        }
         onClose={() => setSettlingDeposit(null)}
         onVerified={executeSettle}
       />

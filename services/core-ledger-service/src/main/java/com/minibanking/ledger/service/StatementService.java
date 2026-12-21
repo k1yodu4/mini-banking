@@ -160,8 +160,8 @@ public class StatementService {
                     + "   |   Currency: " + data.getAccount().getCurrency(), subFont));
             Paragraph summary = new Paragraph(
                     "Opening Balance: " + fmt(data.getOpeningBalance())
-                            + " VND   |   Total Debit (-): " + fmt(data.getTotalDebit())
-                            + " VND   |   Total Credit (+): " + fmt(data.getTotalCredit())
+                            + " VND   |   Total Debit : " + fmt(data.getTotalDebit())
+                            + " VND   |   Total Credit : " + fmt(data.getTotalCredit())
                             + " VND   |   Closing Balance: " + fmt(data.getClosingBalance()) + " VND",
                     boldFont
             );

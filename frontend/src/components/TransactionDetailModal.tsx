@@ -111,17 +111,16 @@ export default function TransactionDetailModal({ detail, onClose }: Props) {
                     </td>
                     <td className="px-3 py-2.5">
                       <span
-                        className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${
-                          entry.entryType === "DEBIT"
+                        className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${entry.entryType === "DEBIT"
                             ? "bg-amber-100 text-amber-800"
                             : "bg-emerald-100 text-emerald-800"
-                        }`}
+                          }`}
                       >
                         {showEntryId
                           ? entry.entryType
                           : entry.entryType === "DEBIT"
-                          ? "Tiền ra (-)"
-                          : "Tiền vào (+)"}
+                            ? "Tiền ra "
+                            : "Tiền vào "}
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-right font-semibold text-slate-900">

@@ -29,7 +29,7 @@ public final class SavingDtos {
     @Data
     public static class SettleSavingRequest {
         private Long destinationPaymentAccountId;
-        private boolean simulateMaturity = true;
+        private boolean simulateMaturity = false;
     }
 
     @Data
