@@ -24,6 +24,7 @@ export default function DashboardPage() {
   const [submittingReq, setSubmittingReq] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [hideBalances, setHideBalances] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -202,47 +203,131 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Summary Cards */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 p-6 text-white shadow-lg">
-          <div className="text-xs font-semibold uppercase tracking-wider text-blue-200">
-            Tổng Số dư Thanh toán
-          </div>
-          <div className="mt-2 text-2xl font-bold">{formatVnd(paymentTotal)}</div>
-          <div className="mt-3 flex gap-2">
-            <Link
-              href="/transfer"
-              className="rounded-lg bg-white/20 px-3 py-1 text-xs font-semibold hover:bg-white/30"
-            >
-              Chuyển tiền ngay →
-            </Link>
-          </div>
-        </div>
+      {/* Asset Overview (Tài sản - Donut Chart + 2 Cards) */}
+      {(() => {
+        const paymentCount = accounts.filter((a) => a.accountType === "PAYMENT").length;
+        const savingCount = accounts.filter((a) => a.accountType === "SAVINGS").length;
+        const totalAsset = paymentTotal + savingTotal;
+        const paymentPct = totalAsset > 0 ? Math.round((paymentTotal / totalAsset) * 100) : 100;
+        const savingPct = totalAsset > 0 ? 100 - paymentPct : 0;
+        const radius = 64;
+        const circumference = 2 * Math.PI * radius;
+        const paymentStroke = totalAsset > 0 ? (paymentTotal / totalAsset) * circumference : circumference;
+        const masked = "•••••••• ₫";
 
-        <div className="rounded-2xl bg-white p-6 border border-slate-200 shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng Số dư Tiết kiệm
-          </div>
-          <div className="mt-2 text-2xl font-bold text-emerald-700">{formatVnd(savingTotal)}</div>
-          <div className="mt-3">
-            <Link href="/savings" className="text-xs font-semibold text-blue-600 hover:underline">
-              Quản lý sổ tiết kiệm →
-            </Link>
-          </div>
-        </div>
+        return (
+          <div className="mt-6 grid grid-cols-1 gap-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:grid-cols-12 items-center">
+            {/* Left: Donut Chart & Total Asset */}
+            <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
+              <div className="text-sm font-bold text-blue-900">Tài sản</div>
 
-        <div className="rounded-2xl bg-white p-6 border border-slate-200 shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng Tài sản Hoạt động
+              <div className="flex justify-center">
+                <div className="relative h-44 w-44">
+                  <svg className="h-full w-full -rotate-90" viewBox="0 0 160 160">
+                    <circle
+                      cx="80"
+                      cy="80"
+                      r={radius}
+                      fill="transparent"
+                      stroke="#7dd3c8"
+                      strokeWidth="18"
+                    />
+                    <circle
+                      cx="80"
+                      cy="80"
+                      r={radius}
+                      fill="transparent"
+                      stroke="#1d1ed8"
+                      strokeWidth="18"
+                      strokeDasharray={`${paymentStroke} ${circumference}`}
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-2xl font-bold text-blue-800">
+                      {paymentPct >= savingPct ? `${paymentPct}%` : `${savingPct}%`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 px-4 py-2.5 min-w-[230px]">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      TỔNG GIÁ TRỊ TÀI SẢN
+                    </div>
+                    <div className="mt-0.5 text-base font-bold text-blue-700">
+                      {hideBalances ? masked : formatVnd(totalAsset)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHideBalances((v) => !v)}
+                    title={hideBalances ? "Hiện số dư" : "Ẩn số dư"}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    {hideBalances ? "👁" : "🙈"}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 text-xs text-slate-700">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-[#1d1ed8]" />
+                    <span>Số dư tài khoản ({paymentPct}%)</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-[#7dd3c8]" />
+                    <span>Tài khoản tiền gửi ({savingPct}%)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: 2 Account Category Cards (excluding Thẻ & Khoản vay) */}
+            <div className="lg:col-span-6 space-y-4">
+              <Link
+                href="/transfer"
+                className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-blue-300 hover:shadow-sm"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-2xl">
+                    🏛️
+                  </div>
+                  <div>
+                    <div className="text-sm font-medium text-slate-700">
+                      Số dư tài khoản ({paymentCount})
+                    </div>
+                    <div className="mt-0.5 text-xl font-bold text-blue-700">
+                      {hideBalances ? masked : formatVnd(paymentTotal)}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-lg font-bold text-slate-400">›</span>
+              </Link>
+
+              <Link
+                href="/savings"
+                className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-emerald-300 hover:shadow-sm"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-2xl">
+                    🐷
+                  </div>
+                  <div>
+                    <div className="text-sm font-medium text-slate-700">
+                      Tài khoản tiền gửi ({savingCount})
+                    </div>
+                    <div className="mt-0.5 text-xl font-bold text-blue-700">
+                      {hideBalances ? masked : formatVnd(savingTotal)}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-lg font-bold text-slate-400">›</span>
+              </Link>
+            </div>
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
-            {formatVnd(paymentTotal + savingTotal)}
-          </div>
-          <div className="mt-3 text-xs text-slate-500">
-            {accounts.length} tài khoản đang hoạt động
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Active Accounts List (Closed accounts hidden automatically - Issue 3) */}
       <div className="mt-8">
