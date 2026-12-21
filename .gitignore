@@ -21,6 +21,7 @@ data/
 .env
 .env*.local
 *.log
+logs/
 
 # Python & TypeScript build artifacts
 __pycache__/

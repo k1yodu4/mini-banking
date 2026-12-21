@@ -364,13 +364,20 @@ public class AccountLedgerService {
                 req,
                 TransactionDetailResponse.class,
                 () -> {
-                    Account target = accountRepository.findById(accountId)
-                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản nhận"));
+                    Long cashVaultId = getSystemAccountId(LedgerPostingEngine.SYSTEM_CASH_VAULT_NUMBER);
+                    Map<Long, Account> locked = lockAccountsInAscendingOrder(
+                            Map.of(
+                                    accountId, "Không tìm thấy tài khoản nhận",
+                                    cashVaultId, "System account missing: " + LedgerPostingEngine.SYSTEM_CASH_VAULT_NUMBER
+                            )
+                    );
+                    Account target = locked.get(accountId);
+                    Account cashVault = locked.get(cashVaultId);
+
                     if (target.getAccountType() != AccountType.PAYMENT) {
                         throw BusinessException.badRequest("INVALID_ACCOUNT_TYPE",
                                 "Chỉ được khởi tạo số dư vào tài khoản thanh toán (PAYMENT)");
                     }
-                    Account cashVault = getSystemAccount(LedgerPostingEngine.SYSTEM_CASH_VAULT_NUMBER);
                     String desc = (req.getDescription() != null && !req.getDescription().isBlank())
                             ? req.getDescription().trim()
                             : "Khởi tạo số dư tài khoản " + target.getAccountNumber();
@@ -419,8 +426,31 @@ public class AccountLedgerService {
                     JwtClaims otpClaims = jwtUtil.verifyStepUpToken(stepUpToken, principal.getUserId(), "TRANSFER");
                     consumeStepUpJtiOnce(otpClaims.getJti(), principal.getUserId(), "TRANSFER");
 
-                    Account source = accountRepository.findById(req.getSourceAccountId())
-                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản nguồn"));
+                    // Resolve destination account ID via scalar projection (does NOT populate Hibernate L1 Cache unlocked!)
+                    Long destAccountId = resolveAccountIdByNumber(req.getDestinationAccountNumber().trim())
+                            .orElseThrow(() -> BusinessException.notFound(
+                                    "Không tìm thấy tài khoản người nhận " + req.getDestinationAccountNumber()));
+
+                    if (req.getSourceAccountId().equals(destAccountId)) {
+                        // Still verify source exists & belongs to user before reporting SAME_ACCOUNT_TRANSFER
+                        Account selfAcc = accountRepository.findByIdForUpdate(req.getSourceAccountId())
+                                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản nguồn"));
+                        if (!principal.getUserId().equals(selfAcc.getUserId())) {
+                            throw BusinessException.forbidden("Bạn không sở hữu tài khoản nguồn này (NFR 2.5)");
+                        }
+                        throw BusinessException.badRequest("SAME_ACCOUNT_TRANSFER",
+                                "Tài khoản nguồn và tài khoản nhận không được trùng nhau");
+                    }
+
+                    // Lock both accounts in strictly ascending ID order from the very first entity read!
+                    Map<Long, Account> locked = lockAccountsInAscendingOrder(
+                            Map.of(
+                                    req.getSourceAccountId(), "Không tìm thấy tài khoản nguồn",
+                                    destAccountId, "Không tìm thấy tài khoản người nhận " + req.getDestinationAccountNumber()
+                            )
+                    );
+                    Account source = locked.get(req.getSourceAccountId());
+                    Account dest = locked.get(destAccountId);
 
                     if (!principal.getUserId().equals(source.getUserId())) {
                         throw BusinessException.forbidden("Bạn không sở hữu tài khoản nguồn này (NFR 2.5)");
@@ -429,11 +459,6 @@ public class AccountLedgerService {
                         throw BusinessException.badRequest("INVALID_SOURCE_ACCOUNT",
                                 "Chỉ được chuyển tiền từ Tài khoản Thanh toán (PAYMENT)");
                     }
-
-                    Account dest = accountRepository.findByAccountNumber(req.getDestinationAccountNumber().trim())
-                            .orElseThrow(() -> BusinessException.notFound(
-                                    "Không tìm thấy tài khoản người nhận " + req.getDestinationAccountNumber()));
-
                     if (dest.getStatus() == AccountStatus.CLOSED) {
                         throw BusinessException.badRequest("ACCOUNT_CLOSED",
                                 "Tài khoản người nhận đã đóng, không thể nhận tiền");
@@ -441,10 +466,6 @@ public class AccountLedgerService {
                     if (dest.getAccountType() != AccountType.PAYMENT) {
                         throw BusinessException.badRequest("INVALID_DESTINATION_ACCOUNT",
                                 "Tài khoản nhận phải là Tài khoản Thanh toán (PAYMENT)");
-                    }
-                    if (source.getId().equals(dest.getId())) {
-                        throw BusinessException.badRequest("SAME_ACCOUNT_TRANSFER",
-                                "Tài khoản nguồn và tài khoản nhận không được trùng nhau");
                     }
 
                     String desc = (req.getDescription() != null && !req.getDescription().isBlank())
@@ -635,7 +656,8 @@ public class AccountLedgerService {
                 req,
                 InternalOpenSavingLedgerResponse.class,
                 () -> {
-                    Account sourcePayment = accountRepository.findById(req.getSourcePaymentAccountId())
+                    // Lock sourcePayment with PESSIMISTIC_WRITE from the very first read (prevents stale L1 cache Double-Spend!)
+                    Account sourcePayment = accountRepository.findByIdForUpdate(req.getSourcePaymentAccountId())
                             .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản thanh toán nguồn"));
                     if (!req.getUserId().equals(sourcePayment.getUserId())) {
                         throw BusinessException.forbidden("Tài khoản thanh toán không thuộc sở hữu của khách hàng");
@@ -662,7 +684,7 @@ public class AccountLedgerService {
                             .interestRate(req.getAnnualInterestRate())
                             .termMonths(req.getTermMonths())
                             .build();
-                    savingAcc = accountRepository.save(savingAcc);
+                    savingAcc = accountRepository.saveAndFlush(savingAcc);
 
                     String desc = "Gửi tiết kiệm sổ " + req.getDepositNumber() + " (" + req.getTermMonths() + " tháng)";
                     PostedResult posted = postingEngine.postDoubleEntry(
@@ -854,11 +876,39 @@ public class AccountLedgerService {
                         consumeStepUpJtiOnce(req.getStepUpJti(), req.getUserId(), "SAVING_SETTLE");
                     }
 
-                    Account savingAcc = accountRepository.findById(req.getSavingAccountId())
-                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản tiết kiệm"));
-                    Account paymentAcc = accountRepository.findById(req.getDestinationPaymentAccountId())
-                            .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản thanh toán nhận tất toán"));
-                    Account interestExpenseAcc = getSystemAccount(LedgerPostingEngine.SYSTEM_INTEREST_EXPENSE_NUMBER);
+                    Long interestExpenseId = getSystemAccountId(LedgerPostingEngine.SYSTEM_INTEREST_EXPENSE_NUMBER);
+                    Map<Long, String> requiredMap = new LinkedHashMap<>();
+                    requiredMap.put(req.getSavingAccountId(), "Không tìm thấy tài khoản tiết kiệm");
+                    requiredMap.put(req.getDestinationPaymentAccountId(), "Không tìm thấy tài khoản thanh toán nhận tất toán");
+                    requiredMap.put(interestExpenseId, "System account missing: " + LedgerPostingEngine.SYSTEM_INTEREST_EXPENSE_NUMBER);
+
+                    // Lock all 3 accounts in strictly ascending ID order from the very first entity read!
+                    Map<Long, Account> locked = lockAccountsInAscendingOrder(requiredMap);
+                    Account savingAcc = locked.get(req.getSavingAccountId());
+                    Account paymentAcc = locked.get(req.getDestinationPaymentAccountId());
+                    Account interestExpenseAcc = locked.get(interestExpenseId);
+
+                    // Strict Ownership & AccountType validation (Blocks IDOR payout to other users or SYSTEM accounts!)
+                    if (savingAcc.getAccountType() != AccountType.SAVINGS) {
+                        throw BusinessException.badRequest("INVALID_SAVING_ACCOUNT",
+                                "Tài khoản nguồn tất toán bắt buộc phải là Tài khoản Tiết kiệm (SAVINGS)");
+                    }
+                    if (!req.getUserId().equals(savingAcc.getUserId())) {
+                        throw BusinessException.forbidden("Tài khoản tiết kiệm không thuộc sở hữu của chủ sổ");
+                    }
+                    if (paymentAcc.getAccountType() != AccountType.PAYMENT) {
+                        throw BusinessException.badRequest("INVALID_DESTINATION_ACCOUNT_TYPE",
+                                "Tài khoản nhận gốc và lãi tất toán bắt buộc phải là Tài khoản Thanh toán (PAYMENT), không được là tài khoản "
+                                        + paymentAcc.getAccountType());
+                    }
+                    if (!req.getUserId().equals(paymentAcc.getUserId())) {
+                        throw BusinessException.forbidden(
+                                "Không được phép chuyển tiền gốc và lãi tất toán sang tài khoản của người khác (Chặn IDOR)");
+                    }
+                    if (paymentAcc.getStatus() != AccountStatus.ACTIVE) {
+                        throw BusinessException.badRequest("INACTIVE_DESTINATION_ACCOUNT",
+                                "Tài khoản thanh toán nhận tất toán phải ở trạng thái ACTIVE (Hiện tại: " + paymentAcc.getStatus() + ")");
+                    }
 
                     BigDecimal principal = req.getPrincipalAmount().setScale(4, RoundingMode.HALF_UP);
                     BigDecimal interest = req.getInterestAmount().setScale(4, RoundingMode.HALF_UP);
@@ -1059,6 +1109,31 @@ public class AccountLedgerService {
     public Account getSystemAccount(String accountNumber) {
         return accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new IllegalStateException("System account missing: " + accountNumber));
+    }
+
+    private Long getSystemAccountId(String accountNumber) {
+        return resolveAccountIdByNumber(accountNumber)
+                .orElseThrow(() -> new IllegalStateException("System account missing: " + accountNumber));
+    }
+
+    private Optional<Long> resolveAccountIdByNumber(String accountNumber) {
+        Optional<Long> projected = accountRepository.findIdByAccountNumber(accountNumber);
+        if (projected.isPresent()) {
+            return projected;
+        }
+        return accountRepository.findByAccountNumber(accountNumber).map(Account::getId);
+    }
+
+    private Map<Long, Account> lockAccountsInAscendingOrder(Map<Long, String> notFoundMessagesById) {
+        List<Long> sortedIds = notFoundMessagesById.keySet().stream().distinct().sorted().toList();
+        Map<Long, Account> locked = new LinkedHashMap<>();
+        for (Long id : sortedIds) {
+            Account acc = accountRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> BusinessException.notFound(
+                            notFoundMessagesById.getOrDefault(id, "Không tìm thấy tài khoản ID=" + id)));
+            locked.put(id, acc);
+        }
+        return locked;
     }
 
     // --- Helpers ---

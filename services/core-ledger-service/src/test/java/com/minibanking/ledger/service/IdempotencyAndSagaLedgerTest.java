@@ -79,6 +79,7 @@ class IdempotencyAndSagaLedgerTest {
             accountStore.put(a.getId(), a);
             return a;
         });
+        when(accountRepo.saveAndFlush(any(Account.class))).thenAnswer(inv -> accountRepo.save(inv.getArgument(0)));
         when(accountRepo.saveAll(any())).thenAnswer(inv -> {
             Iterable<Account> list = inv.getArgument(0);
             List<Account> res = new ArrayList<>();

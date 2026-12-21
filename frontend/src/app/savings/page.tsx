@@ -63,7 +63,7 @@ export default function SavingsPage() {
   }, [sourceAccId, selectedProductId]);
 
   useEffect(() => {
-    loadAll().catch(() => {});
+    loadAll().catch(() => { });
   }, [loadAll]);
 
   const chosenProduct = products.find((p) => p.id === Number(selectedProductId));
@@ -216,11 +216,10 @@ export default function SavingsPage() {
         {/* Step 1 Header */}
         <div className="flex items-center gap-3">
           <span
-            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-              openStep === 1
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${openStep === 1
                 ? "bg-blue-700 text-white"
                 : "bg-emerald-600 text-white"
-            }`}
+              }`}
           >
             {openStep === 1 ? "1" : "✓"}
           </span>
@@ -342,16 +341,14 @@ export default function SavingsPage() {
         {/* Step 2 Header */}
         <div className="flex items-center gap-3">
           <span
-            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-              openStep === 2 ? "bg-blue-700 text-white" : "bg-slate-200 text-slate-500"
-            }`}
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${openStep === 2 ? "bg-blue-700 text-white" : "bg-slate-200 text-slate-500"
+              }`}
           >
             2
           </span>
           <span
-            className={`text-sm font-bold uppercase tracking-wide ${
-              openStep === 2 ? "text-blue-800" : "text-slate-400"
-            }`}
+            className={`text-sm font-bold uppercase tracking-wide ${openStep === 2 ? "text-blue-800" : "text-slate-400"
+              }`}
           >
             Xác nhận thông tin
           </span>
@@ -429,7 +426,7 @@ export default function SavingsPage() {
                   disabled={loading}
                   className="w-full sm:w-80 rounded-lg bg-blue-700 py-2.5 text-sm font-bold uppercase tracking-wide text-white hover:bg-blue-800 disabled:opacity-50"
                 >
-                  Tiếp tục (Nhập mã OTP)
+                  Tiếp tục
                 </button>
               </div>
             </div>
@@ -478,11 +475,10 @@ export default function SavingsPage() {
                       {dep.depositNumber}
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        dep.status === "ACTIVE"
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${dep.status === "ACTIVE"
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-slate-200 text-slate-700"
-                      }`}
+                        }`}
                     >
                       {dep.status}
                     </span>
@@ -520,11 +516,10 @@ export default function SavingsPage() {
                           setEarlyWarningDeposit(dep);
                         }
                       }}
-                      className={`mt-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white ${
-                        simulateMaturity
+                      className={`mt-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white ${simulateMaturity
                           ? "bg-emerald-600 hover:bg-emerald-700"
                           : "bg-amber-600 hover:bg-amber-700"
-                      }`}
+                        }`}
                     >
                       {simulateMaturity ? "Tất toán đáo hạn (OTP)" : "Rút trước hạn (OTP)"}
                     </button>

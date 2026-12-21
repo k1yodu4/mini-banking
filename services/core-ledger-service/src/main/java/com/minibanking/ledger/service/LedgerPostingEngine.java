@@ -5,9 +5,12 @@ import com.minibanking.ledger.entity.*;
 import com.minibanking.ledger.repository.AccountRepository;
 import com.minibanking.ledger.repository.LedgerEntryRepository;
 import com.minibanking.ledger.repository.TransactionRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,13 +31,23 @@ public class LedgerPostingEngine {
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
+    private final EntityManager entityManager;
+
+    @Autowired
+    public LedgerPostingEngine(AccountRepository accountRepository,
+                               TransactionRepository transactionRepository,
+                               LedgerEntryRepository ledgerEntryRepository,
+                               EntityManager entityManager) {
+        this.accountRepository = accountRepository;
+        this.transactionRepository = transactionRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
+        this.entityManager = entityManager;
+    }
 
     public LedgerPostingEngine(AccountRepository accountRepository,
                                TransactionRepository transactionRepository,
                                LedgerEntryRepository ledgerEntryRepository) {
-        this.accountRepository = accountRepository;
-        this.transactionRepository = transactionRepository;
-        this.ledgerEntryRepository = ledgerEntryRepository;
+        this(accountRepository, transactionRepository, ledgerEntryRepository, null);
     }
 
     @Data
@@ -121,7 +134,12 @@ public class LedgerPostingEngine {
                     String.format("Bút toán không cân bằng: Tổng Nợ (%s) != Tổng Có (%s)", totalDebit, totalCredit));
         }
 
-        // NFR 2.2: Lock all involved accounts in strictly ascending account_id order
+        // NFR 2.2: Flush pending inserts, then lock & refresh all involved accounts in strictly ascending account_id order
+        // so Hibernate L1 Cache can NEVER serve a stale pre-lock Account balance under concurrent transactions!
+        if (entityManager != null) {
+            entityManager.flush();
+        }
+
         List<Long> sortedAccountIds = legs.stream()
                 .map(PostingLeg::getAccountId)
                 .distinct()
@@ -132,6 +150,9 @@ public class LedgerPostingEngine {
         for (Long accId : sortedAccountIds) {
             Account locked = accountRepository.findByIdForUpdate(accId)
                     .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản ID=" + accId));
+            if (entityManager != null && entityManager.contains(locked)) {
+                entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+            }
             lockedAccounts.put(accId, locked);
         }
 
