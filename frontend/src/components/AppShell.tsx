@@ -16,7 +16,7 @@ const CUSTOMER_NAV: NavItem[] = [
   { href: "/transfer", label: "Chuyển tiền nội bộ" },
   { href: "/savings", label: "Tiết kiệm có kỳ hạn" },
   { href: "/statements", label: "Lịch sử & Xuất Sao kê" },
-  { href: "/profile", label: "Hồ sơ KYC & Bảo mật 2FA" },
+  { href: "/profile", label: "Hồ sơ  & Bảo mật " },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -165,8 +165,8 @@ export default function AppShell({
                         key={item.href}
                         href={item.href}
                         className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${active
-                            ? "bg-blue-600 text-white shadow-sm"
-                            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                          ? "bg-blue-600 text-white shadow-sm"
+                          : "text-slate-300 hover:bg-slate-800 hover:text-white"
                           }`}
                       >
                         <span>{item.label}</span>
@@ -184,7 +184,7 @@ export default function AppShell({
 
             <div>
               <div className="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Ngân hàng Số (Customer)
+                Ngân hàng Số
               </div>
               <div className="space-y-1">
                 {CUSTOMER_NAV.map((item) => {
@@ -194,8 +194,8 @@ export default function AppShell({
                       key={item.href}
                       href={item.href}
                       className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${active
-                          ? "bg-blue-600 text-white shadow-sm"
-                          : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                        ? "bg-blue-600 text-white shadow-sm"
+                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
                         }`}
                     >
                       {item.label}
@@ -215,8 +215,8 @@ export default function AppShell({
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${user.role === "ADMIN"
-                    ? "bg-amber-500/20 text-amber-300"
-                    : "bg-emerald-500/20 text-emerald-300"
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "bg-emerald-500/20 text-emerald-300"
                   }`}
               >
                 {user.role}

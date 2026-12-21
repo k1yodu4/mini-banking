@@ -49,6 +49,17 @@ public class CustomerService {
     @Transactional
     public Customer upsertMyProfile(UpsertCustomerRequest req) {
         UserPrincipal principal = SecurityContext.requireAuthenticated();
+        Optional<Customer> existingOpt = customerRepository.findByUserId(principal.getUserId());
+        if (existingOpt.isPresent()) {
+            Customer existing = existingOpt.get();
+            Map<String, Object> oldSnap = snapshot(existing);
+            existing.setPhone(req.getPhone() != null ? req.getPhone().trim() : null);
+            existing.setEmail(req.getEmail() != null ? req.getEmail().trim() : null);
+            customerRepository.save(existing);
+            auditClient.logAction("UPDATE_CONTACT_INFO", "CUSTOMER", existing.getId().toString(),
+                    oldSnap, snapshot(existing), "Khách hàng cập nhật thông tin liên hệ (khóa định danh eKYC)");
+            return existing;
+        }
         return upsertForUserId(principal.getUserId(), req);
     }
 

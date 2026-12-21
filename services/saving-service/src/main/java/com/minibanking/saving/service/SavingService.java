@@ -749,7 +749,8 @@ public class SavingService {
         return principal
                 .multiply(annualRate)
                 .multiply(BigDecimal.valueOf(days))
-                .divide(DAYS_IN_YEAR, 4, RoundingMode.HALF_UP);
+                .divide(DAYS_IN_YEAR, 0, RoundingMode.HALF_UP)
+                .setScale(4, RoundingMode.UNNECESSARY);
     }
 
     private <T> T callLedger(String path, String idempotencyKey, Object body, TypeReference<ApiResponse<T>> typeRef) {

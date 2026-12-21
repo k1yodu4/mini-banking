@@ -147,7 +147,7 @@ export default function SavingsPage() {
 
   const previewInterest =
     chosenProduct && Number(principal) > 0
-      ? (Number(principal) * Number(chosenProduct.annualInterestRate) * (chosenProduct.termMonths * 30.4)) / 365
+      ? Math.round((Number(principal) * Number(chosenProduct.annualInterestRate) * (chosenProduct.termMonths * 30.4)) / 365)
       : 0;
 
   const minRule = chosenProduct ? Number(chosenProduct.minAmount) || 10000 : 10000;
@@ -356,7 +356,7 @@ export default function SavingsPage() {
         const earlyRateNum = Number(earlyWarningDeposit.earlySettlementRate || 0.005);
         const startMs = new Date(earlyWarningDeposit.startDate).getTime();
         const daysHeld = Math.max(0, Math.floor((Date.now() - startMs) / 86400000));
-        const earlyInterest = (principalNum * earlyRateNum * daysHeld) / 365;
+        const earlyInterest = Math.round((principalNum * earlyRateNum * daysHeld) / 365);
         const totalActual = principalNum + earlyInterest;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">

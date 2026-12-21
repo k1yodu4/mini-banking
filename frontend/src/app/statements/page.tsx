@@ -37,7 +37,7 @@ export default function StatementsPage() {
         setAccounts(list);
         if (list.length > 0) setAccountId(String(list[0].id));
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const search = useCallback(
@@ -97,7 +97,7 @@ export default function StatementsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Lịch sử Giao dịch & Xuất Sao kê</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Tra cứu theo tài khoản, kỳ hạn, mã tham chiếu và tải sao kê Excel / PDF (FR-14, FR-15)
+            Tra cứu theo tài khoản, kỳ hạn, mã tham chiếu và tải sao kê Excel / PDF
           </p>
         </div>
 
@@ -229,13 +229,12 @@ export default function StatementsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        tx.status === "SUCCESS"
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${tx.status === "SUCCESS"
                           ? "bg-emerald-100 text-emerald-800"
                           : tx.status === "REVERSED"
-                          ? "bg-purple-100 text-purple-800"
-                          : "bg-slate-100 text-slate-700"
-                      }`}
+                            ? "bg-purple-100 text-purple-800"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
                     >
                       {tx.status}
                     </span>

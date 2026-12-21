@@ -147,21 +147,9 @@ export default function TransferPage() {
           </div>
 
           <div>
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Số tài khoản người nhận
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setDestNumber("190200000002");
-                  handleLookupRecipient("190200000002");
-                }}
-                className="text-xs font-semibold text-blue-600 hover:underline"
-              >
-                Điền mẫu TK customer2 (190200000002)
-              </button>
-            </div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Số tài khoản người nhận
+            </label>
             <input
               type="text"
               required
@@ -221,19 +209,6 @@ export default function TransferPage() {
               placeholder="Chuyen tien thanh toan..."
               className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             />
-          </div>
-
-          <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 flex items-center justify-between">
-            <span>
-              Idempotency-Key: <code className="font-mono text-slate-700">{idempotencyKey}</code>
-            </span>
-            <button
-              type="button"
-              onClick={() => setIdempotencyKey(newIdempotencyKey())}
-              className="font-semibold text-blue-600 hover:underline"
-            >
-              Đổi mã
-            </button>
           </div>
 
           {error && (
