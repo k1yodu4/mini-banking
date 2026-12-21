@@ -311,7 +311,7 @@ export default function ProfileSecurityPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900">
-                Xác thực 2 lớp TOTP (FR-04 / Issue 10)
+                Xác thực 2 lớp TOTP
               </h2>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${totpStatus?.totpEnabled
@@ -499,7 +499,7 @@ export default function ProfileSecurityPage() {
             onSubmit={handleChangePassword}
             className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-3"
           >
-            <h2 className="text-base font-bold text-slate-900">Đổi mật khẩu (FR-02)</h2>
+            <h2 className="text-base font-bold text-slate-900">Đổi mật khẩu </h2>
             <div>
               <label className="block text-xs font-semibold text-slate-600">Mật khẩu hiện tại</label>
               <input
