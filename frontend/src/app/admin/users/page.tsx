@@ -100,6 +100,21 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function handleDelete(u: UserDto) {
+    if (!confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản @${u.username} (${u.fullName})?`)) {
+      return;
+    }
+    setMsg("");
+    setError("");
+    try {
+      await apiFetch(`/api/v1/users/${u.id}`, { method: "DELETE" });
+      setMsg(`Đã xóa tài khoản @${u.username}`);
+      await loadUsers();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Xóa tài khoản thất bại");
+    }
+  }
+
   return (
     <AppShell requireAdmin>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -289,6 +304,13 @@ export default function AdminUsersPage() {
                     className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     Đổi sang {u.role === "ADMIN" ? "CUSTOMER" : "ADMIN"}
+                  </button>
+
+                  <button
+                    onClick={() => handleDelete(u)}
+                    className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                  >
+                    Xóa
                   </button>
                 </td>
               </tr>

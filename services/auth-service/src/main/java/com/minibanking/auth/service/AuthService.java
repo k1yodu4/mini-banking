@@ -101,6 +101,23 @@ public class AuthService {
     }
 
     @Transactional
+    public void adminDeleteUser(UUID id) {
+        UserPrincipal admin = SecurityContext.requireAdmin();
+        if (admin.getUserId().equals(id)) {
+            throw BusinessException.badRequest("CANNOT_DELETE_SELF", "Không thể tự xóa tài khoản đang đăng nhập của chính mình");
+        }
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy người dùng"));
+
+        userRepository.delete(user);
+
+        auditClient.logAction("USER_DELETED", "USER", id.toString(),
+                Map.of("username", user.getUsername(), "role", user.getRole()),
+                null,
+                "Admin " + admin.getUsername() + " xóa tài khoản @" + user.getUsername());
+    }
+
+    @Transactional
     public AuthTokenResponse register(RegisterEkycRequest req) {
         String username = req.getUsername().trim().toLowerCase();
         if (userRepository.existsByUsernameIgnoreCase(username)) {

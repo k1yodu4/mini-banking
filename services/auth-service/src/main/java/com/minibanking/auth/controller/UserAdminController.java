@@ -51,4 +51,10 @@ public class UserAdminController {
         return ApiResponse.ok("Đã cấp lại 2FA thành công. Người dùng có thể quét mã QR mới 1 lần khi đăng nhập.",
                 authService.adminApproveTotpReset(id));
     }
+
+    @DeleteMapping("/{id}")
+    public ApiResponse<Void> deleteUser(@PathVariable(name = "id") UUID id) {
+        authService.adminDeleteUser(id);
+        return ApiResponse.ok("Đã xóa tài khoản người dùng thành công", null);
+    }
 }
