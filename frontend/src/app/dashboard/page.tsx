@@ -301,29 +301,6 @@ export default function DashboardPage() {
                     </div>
                   )}
                 </div>
-
-                {acc.accountType === "PAYMENT" && acc.status === "ACTIVE" && (
-                  <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
-                    <button
-                      onClick={() => handleAccountStatus(acc, "FROZEN")}
-                      className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                    >
-                      Khóa TK (Freeze)
-                    </button>
-                    <button
-                      onClick={() => handleAccountStatus(acc, "CLOSED")}
-                      disabled={Number(acc.balance) !== 0}
-                      title={
-                        Number(acc.balance) !== 0
-                          ? "Chỉ có thể đóng tài khoản khi số dư bằng 0 VND"
-                          : "Đóng tài khoản"
-                      }
-                      className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40"
-                    >
-                      Đóng TK (Số dư = 0)
-                    </button>
-                  </div>
-                )}
               </div>
             ))}
           </div>

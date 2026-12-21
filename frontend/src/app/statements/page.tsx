@@ -253,7 +253,7 @@ export default function StatementsPage() {
                       }}
                       className="text-xs font-semibold text-blue-600 hover:underline"
                     >
-                      Chi tiết Nợ/Có
+                      Chi tiết giao dịch
                     </button>
                   </td>
                 </tr>

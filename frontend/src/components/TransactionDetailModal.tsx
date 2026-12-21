@@ -18,6 +18,7 @@ export default function TransactionDetailModal({ detail, onClose }: Props) {
   const totalCredit = entries
     .filter((e) => e.entryType === "CREDIT")
     .reduce((acc, e) => acc + Number(e.amount), 0);
+  const showEntryId = entries.some((e) => e.id !== undefined && e.id !== null);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
@@ -77,10 +78,14 @@ export default function TransactionDetailModal({ detail, onClose }: Props) {
         <div className="mt-5">
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-sm font-bold text-slate-800">
-              Bảng Bút toán Sổ cái (ledger_entries - Append-only)
+              {showEntryId
+                ? "Bảng Bút toán Sổ cái (ledger_entries - Append-only)"
+                : "Chi tiết dòng tiền giao dịch"}
             </h4>
             <span className="rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-semibold text-emerald-800">
-              ∑ Nợ ({formatVnd(totalDebit)}) = ∑ Có ({formatVnd(totalCredit)})
+              {showEntryId
+                ? `∑ Nợ (${formatVnd(totalDebit)}) = ∑ Có (${formatVnd(totalCredit)})`
+                : `Tổng tiền giao dịch: ${formatVnd(totalCredit)}`}
             </span>
           </div>
 
@@ -88,17 +93,19 @@ export default function TransactionDetailModal({ detail, onClose }: Props) {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-xs uppercase text-slate-600">
                 <tr>
-                  <th className="px-3 py-2.5">Entry ID</th>
+                  {showEntryId && <th className="px-3 py-2.5">Entry ID</th>}
                   <th className="px-3 py-2.5">Số Tài khoản</th>
-                  <th className="px-3 py-2.5">Vế (Nợ/Có)</th>
+                  <th className="px-3 py-2.5">{showEntryId ? "Vế (Nợ/Có)" : "Biến động"}</th>
                   <th className="px-3 py-2.5 text-right">Số tiền</th>
                   <th className="px-3 py-2.5 text-right">Số dư sau GD</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {entries.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2.5 font-mono text-xs text-slate-500">#{entry.id}</td>
+                {entries.map((entry, idx) => (
+                  <tr key={entry.id ?? idx} className="hover:bg-slate-50">
+                    {showEntryId && (
+                      <td className="px-3 py-2.5 font-mono text-xs text-slate-500">#{entry.id}</td>
+                    )}
                     <td className="px-3 py-2.5 font-mono font-medium text-slate-900">
                       {entry.accountNumber}
                     </td>
@@ -110,10 +117,15 @@ export default function TransactionDetailModal({ detail, onClose }: Props) {
                             : "bg-emerald-100 text-emerald-800"
                         }`}
                       >
-                        {entry.entryType}
+                        {showEntryId
+                          ? entry.entryType
+                          : entry.entryType === "DEBIT"
+                          ? "Tiền ra (-)"
+                          : "Tiền vào (+)"}
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-right font-semibold text-slate-900">
+                      {!showEntryId && (entry.entryType === "DEBIT" ? "-" : "+")}
                       {formatVnd(entry.amount)}
                     </td>
                     <td className="px-3 py-2.5 text-right text-slate-600">

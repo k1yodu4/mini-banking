@@ -236,7 +236,7 @@ public final class LedgerDtos {
         public static LedgerEntryResponse from(LedgerEntry e, boolean isAdmin, Set<Long> ownedAccountIds) {
             boolean canSeeBalance = isAdmin || (ownedAccountIds != null && ownedAccountIds.contains(e.getAccountId()));
             return LedgerEntryResponse.builder()
-                    .id(e.getId())
+                    .id(isAdmin ? e.getId() : null)
                     .transactionId(e.getTransactionId())
                     .referenceCode(e.getReferenceCode())
                     .accountId(e.getAccountId())

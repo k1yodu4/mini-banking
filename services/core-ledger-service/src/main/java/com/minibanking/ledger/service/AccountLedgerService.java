@@ -311,20 +311,12 @@ public class AccountLedgerService {
 
     @Transactional
     public AccountDto updateAccountStatus(Long accountId, UpdateAccountStatusRequest req) {
-        UserPrincipal principal = SecurityContext.requireAuthenticated();
+        SecurityContext.requireAdmin();
         Account acc = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản"));
 
         if (acc.getAccountType() == AccountType.SYSTEM) {
             throw BusinessException.badRequest("CANNOT_MODIFY_SYSTEM_ACCOUNT", "Không thể khóa/đóng tài khoản hệ thống");
-        }
-        if (!principal.isAdmin()) {
-            if (!principal.getUserId().equals(acc.getUserId())) {
-                throw BusinessException.forbidden("Không có quyền thao tác trên tài khoản của người khác");
-            }
-            if (acc.getStatus() == AccountStatus.FROZEN && req.getStatus() == AccountStatus.ACTIVE) {
-                throw BusinessException.forbidden("Chỉ Quản trị viên (ADMIN) mới có quyền mở khóa (Unfreeze) tài khoản");
-            }
         }
         if (acc.getStatus() == AccountStatus.CLOSED) {
             throw BusinessException.badRequest("ACCOUNT_ALREADY_CLOSED",
