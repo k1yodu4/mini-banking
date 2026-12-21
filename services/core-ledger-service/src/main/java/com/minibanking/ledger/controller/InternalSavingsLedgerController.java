@@ -22,6 +22,14 @@ public class InternalSavingsLedgerController {
         this.internalSecret = internalSecret;
     }
 
+    @GetMapping("/accounts/resolve-user")
+    public ApiResponse<java.util.UUID> resolveUserByAccountNumber(
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @RequestParam(name = "accountNumber") String accountNumber) {
+        verifySecret(secret);
+        return ApiResponse.ok(accountLedgerService.internalResolveUserIdByAccountNumber(accountNumber));
+    }
+
     @PostMapping("/account-requests/create-initial")
     public ApiResponse<AccountOpeningRequestDto> createInitialAccountRequest(
             @RequestHeader(name = "X-Internal-Secret", required = false) String secret,

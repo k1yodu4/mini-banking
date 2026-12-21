@@ -1,5 +1,6 @@
 package com.minibanking.auth.service;
 
+import com.minibanking.auth.repository.UserRepository;
 import com.minibanking.common.exception.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +44,9 @@ public class EmailOtpService {
 
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
 
+    @Autowired
+    private UserRepository userRepository;
+
     @Autowired(required = false)
     private JavaMailSender mailSender;
 
@@ -54,6 +58,9 @@ public class EmailOtpService {
             throw BusinessException.badRequest("EMAIL_INVALID", "Địa chỉ Gmail/Email không hợp lệ.");
         }
         String normalized = email.trim().toLowerCase();
+        if (userRepository.existsByEmailIgnoreCase(normalized)) {
+            throw BusinessException.conflict("EMAIL_EXISTS", "Gmail/Email này đã được đăng ký trong hệ thống.");
+        }
         Instant now = Instant.now();
 
         OtpEntry existing = otpStore.get(normalized);

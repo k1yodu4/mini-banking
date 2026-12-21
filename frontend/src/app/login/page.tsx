@@ -308,7 +308,7 @@ export default function LoginPage() {
             const passed =
               (target === "TURN_LEFT" && metrics.yawRatio > 0.59) ||
               (target === "TURN_RIGHT" && metrics.yawRatio < 0.41) ||
-              (target === "BLINK" && metrics.ear < Math.max(0.22, baselineMaxEar * 0.77));
+              (target === "BLINK" && metrics.ear < Math.max(0.24, baselineMaxEar * 0.84));
 
             if (passed) {
               currentStep++;
@@ -358,11 +358,11 @@ export default function LoginPage() {
         } finally {
           busy = false;
         }
-      }, 180);
+      }, 100);
     } catch (err: unknown) {
       setError(
         "Không thể truy cập Camera để xác thực khuôn mặt: " +
-          (err instanceof Error ? err.message : "Vui lòng cấp quyền Camera trên trình duyệt")
+        (err instanceof Error ? err.message : "Vui lòng cấp quyền Camera trên trình duyệt")
       );
     }
   }
@@ -462,9 +462,8 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-4">
       <div
-        className={`w-full ${
-          mode === "register" ? "max-w-2xl" : "max-w-md"
-        } rounded-3xl bg-white p-8 shadow-2xl transition-all`}
+        className={`w-full ${mode === "register" ? "max-w-2xl" : "max-w-md"
+          } rounded-3xl bg-white p-8 shadow-2xl transition-all`}
       >
         <div className="text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-xl font-bold text-white shadow-lg">
@@ -485,9 +484,8 @@ export default function LoginPage() {
                 setMode("login");
                 setError("");
               }}
-              className={`rounded-lg py-2 text-sm font-semibold transition ${
-                mode === "login" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-              }`}
+              className={`rounded-lg py-2 text-sm font-semibold transition ${mode === "login" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+                }`}
             >
               Đăng nhập
             </button>
@@ -498,9 +496,8 @@ export default function LoginPage() {
                 setRegStep(1);
                 setError("");
               }}
-              className={`rounded-lg py-2 text-sm font-semibold transition ${
-                mode === "register" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-              }`}
+              className={`rounded-lg py-2 text-sm font-semibold transition ${mode === "register" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+                }`}
             >
               Đăng ký mới (eKYC)
             </button>
@@ -512,13 +509,13 @@ export default function LoginPage() {
           <>
             <form onSubmit={handleLogin} className="mt-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600">Tên đăng nhập</label>
+                <label className="block text-xs font-semibold text-slate-600">Tên đăng nhập / Số tài khoản</label>
                 <input
                   type="text"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Nhập username"
+                  placeholder="Nhập username hoặc số tài khoản"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
@@ -537,7 +534,7 @@ export default function LoginPage() {
 
               {idleNotice && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-800">
-                  Phiên làm việc đã tự động đăng xuất do không có thao tác trong 15 phút. Vui lòng đăng nhập lại.
+                  Phiên làm việc đã tự động đăng xuất do không có thao tác trong 5 phút. Vui lòng đăng nhập lại.
                 </div>
               )}
 
@@ -555,46 +552,6 @@ export default function LoginPage() {
                 {loading ? "Đang xử lý..." : "Đăng nhập vào hệ thống"}
               </button>
             </form>
-
-            <div className="mt-6 border-t border-slate-200 pt-4">
-              <div className="text-xs font-semibold text-slate-500 mb-2">
-                Tài khoản mẫu (Click điền nhanh):
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => fillDemo("customer1", "Customer@123")}
-                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-left hover:border-blue-400"
-                >
-                  <div className="font-bold text-slate-800">customer1</div>
-                  <div className="text-[11px] text-slate-500">Nguyễn Văn An</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("customer2", "Customer@123")}
-                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-left hover:border-blue-400"
-                >
-                  <div className="font-bold text-slate-800">customer2</div>
-                  <div className="text-[11px] text-slate-500">Trần Thị Bình</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("admin", "Admin@123")}
-                  className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-left hover:border-amber-400"
-                >
-                  <div className="font-bold text-amber-900">admin</div>
-                  <div className="text-[11px] text-amber-700">Quản trị viên (Maker)</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("approver", "Admin@123")}
-                  className="rounded-lg border border-purple-200 bg-purple-50 p-2 text-left hover:border-purple-400"
-                >
-                  <div className="font-bold text-purple-900">approver</div>
-                  <div className="text-[11px] text-purple-700">Kiểm soát viên (Checker)</div>
-                </button>
-              </div>
-            </div>
           </>
         )}
 
@@ -686,7 +643,7 @@ export default function LoginPage() {
                   readOnly
                   value={nationalId}
                   onChange={(e) => setNationalId(e.target.value.replace(/\D/g, ""))}
-                  placeholder="001099012345"
+                  placeholder=""
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-sm text-slate-600 cursor-not-allowed"
                 />
               </div>
@@ -847,20 +804,19 @@ export default function LoginPage() {
                       {challenges.map((c, idx) => (
                         <span
                           key={c}
-                          className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                            idx < challengeIdx
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : idx === challengeIdx
+                          className={`rounded-full px-2.5 py-0.5 font-semibold ${idx < challengeIdx
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : idx === challengeIdx
                               ? "bg-blue-500 text-white"
                               : "bg-slate-800 text-slate-400"
-                          }`}
+                            }`}
                         >
                           {idx < challengeIdx ? "✓ " : ""}
                           {c === "TURN_LEFT"
                             ? "Quay Trái"
                             : c === "TURN_RIGHT"
-                            ? "Quay Phải"
-                            : "Chớp mắt"}
+                              ? "Quay Phải"
+                              : "Chớp mắt"}
                         </span>
                       ))}
                     </div>
@@ -888,25 +844,26 @@ export default function LoginPage() {
                     </div>
                     <div className="text-xl font-bold">⇄</div>
                     <div>
-                      <img
-                        src={liveSelfieDataUrl}
-                        alt="Live Selfie"
-                        className="mx-auto h-24 w-24 -scale-x-100 rounded-full border-2 border-emerald-400 object-cover"
-                      />
+                      {liveSelfieDataUrl && (
+                        <img
+                          src={liveSelfieDataUrl}
+                          alt="Live Selfie"
+                          className="mx-auto h-24 w-24 -scale-x-100 rounded-full border-2 border-emerald-400 object-cover"
+                        />
+                      )}
                       <div className="mt-1 text-xs text-slate-400">Khuôn mặt trực tiếp</div>
                     </div>
                   </div>
 
                   {faceMatchScore !== null && (
                     <div
-                      className={`mx-auto inline-block rounded-xl px-4 py-2 text-sm font-bold ${
-                        faceMatchScore >= 45
-                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                          : "bg-red-500/20 text-red-300 border border-red-500/40"
-                      }`}
+                      className={`mx-auto inline-block rounded-xl px-4 py-2 text-sm font-bold ${faceMatchScore >= 60
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                        : "bg-red-500/20 text-red-300 border border-red-500/40"
+                        }`}
                     >
                       Độ tương đồng khuôn mặt: {faceMatchScore}%{" "}
-                      {faceMatchScore >= 45 ? "(ĐẠT YÊU CẦU)" : "(KHÔNG KHỚP CCCD)"}
+                      {faceMatchScore >= 60 ? "(ĐẠT YÊU CẦU)" : "(KHÔNG KHỚP CCCD)"}
                     </div>
                   )}
 
@@ -935,7 +892,7 @@ export default function LoginPage() {
                 loading ||
                 livenessPhase !== "DONE" ||
                 faceMatchScore === null ||
-                faceMatchScore < 45
+                faceMatchScore < 60
               }
               onClick={handleCompleteRegistration}
               className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
@@ -990,12 +947,12 @@ export default function LoginPage() {
                 </div>
 
                 {idleNotice && (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-800">
-                  Phiên làm việc đã tự động đăng xuất do không có thao tác trong 15 phút. Vui lòng đăng nhập lại.
-                </div>
-              )}
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-800">
+                    Phiên làm việc đã tự động đăng xuất do không có thao tác trong 5 phút. Vui lòng đăng nhập lại.
+                  </div>
+                )}
 
-              {error && (
+                {error && (
                   <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-sm text-red-700">
                     {error}
                   </div>

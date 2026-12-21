@@ -55,7 +55,7 @@ export default function ProfileSecurityPage() {
           setAddress(c.address || "");
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     load2faStatus();
   }, []);
@@ -239,7 +239,7 @@ export default function ProfileSecurityPage() {
                 required
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
-                placeholder="001099012345"
+                placeholder=""
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -310,11 +310,10 @@ export default function ProfileSecurityPage() {
                 Xác thực 2 lớp TOTP (FR-04 / Issue 10)
               </h2>
               <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                  totpStatus?.totpEnabled
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${totpStatus?.totpEnabled
                     ? "bg-emerald-100 text-emerald-800"
                     : "bg-amber-100 text-amber-800"
-                }`}
+                  }`}
               >
                 {totpStatus?.totpEnabled ? "Đang Bật (Secret Đã Ẩn)" : "Chưa kích hoạt"}
               </span>

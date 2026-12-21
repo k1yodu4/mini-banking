@@ -106,6 +106,10 @@ public class AuthService {
         if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw BusinessException.conflict("USERNAME_EXISTS", "Tên đăng nhập đã tồn tại");
         }
+        if (req.getEmail() != null && !req.getEmail().isBlank()
+                && userRepository.existsByEmailIgnoreCase(req.getEmail().trim())) {
+            throw BusinessException.conflict("EMAIL_EXISTS", "Gmail/Email này đã được đăng ký trong hệ thống");
+        }
         if (!emailOtpService.isEmailVerified(req.getEmail())) {
             throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
         }
@@ -166,11 +170,32 @@ public class AuthService {
     }
 
     @Transactional(noRollbackFor = BusinessException.class)
+    private Optional<User> resolveUserByAccountNumber(String input) {
+        if (input == null || !input.matches("\\d{6,30}")) {
+            return Optional.empty();
+        }
+        try {
+            String raw = ledgerClient.get()
+                    .uri("/api/v1/internal/ledger/accounts/resolve-user?accountNumber=" + input)
+                    .header("X-Internal-Secret", internalSecret)
+                    .retrieve()
+                    .body(String.class);
+            ApiResponse<UUID> parsed = objectMapper.readValue(raw, new TypeReference<ApiResponse<UUID>>() {});
+            if (parsed != null && parsed.isSuccess() && parsed.getData() != null) {
+                return userRepository.findById(parsed.getData());
+            }
+        } catch (Exception e) {
+            log.debug("Account number login lookup skipped for '{}': {}", input, e.getMessage());
+        }
+        return Optional.empty();
+    }
+
     public AuthTokenResponse login(LoginRequest req) {
         String username = req.getUsername().trim();
         String clientIp = SecurityContext.getClientIp();
 
         User user = userRepository.findByUsernameIgnoreCase(username)
+                .or(() -> resolveUserByAccountNumber(username))
                 .orElseThrow(() -> {
                     auditClient.logExplicit(username, "UNKNOWN", clientIp, "LOGIN_FAILED", "USER", username,
                             null, null, "FAILURE", "Đăng nhập thất bại: không tồn tại tài khoản");
@@ -553,6 +578,10 @@ public class AuthService {
         String username = req.getUsername().trim().toLowerCase();
         if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw BusinessException.conflict("USERNAME_EXISTS", "Tên đăng nhập đã tồn tại");
+        }
+        if (req.getEmail() != null && !req.getEmail().isBlank()
+                && userRepository.existsByEmailIgnoreCase(req.getEmail().trim())) {
+            throw BusinessException.conflict("EMAIL_EXISTS", "Gmail/Email này đã được đăng ký trong hệ thống");
         }
         if (!emailOtpService.isEmailVerified(req.getEmail())) {
             throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");

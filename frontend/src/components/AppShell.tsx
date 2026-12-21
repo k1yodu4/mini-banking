@@ -29,7 +29,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: "/admin/audit-logs", label: "Nhật ký Hệ thống (Audit)" },
 ];
 
-const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 15 phút không thao tác -> tự động đăng xuất
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 phút không thao tác -> tự động đăng xuất
 const IDLE_WARNING_MS = 60 * 1000; // Cảnh báo trước 60 giây
 const LAST_ACTIVITY_KEY = "mb_last_activity";
 
@@ -137,7 +137,7 @@ export default function AppShell({
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
       {/* Sidebar */}
-      <aside className="w-68 shrink-0 border-r border-slate-200 bg-slate-900 text-slate-100 flex flex-col justify-between">
+      <aside className="sticky top-0 h-screen w-68 shrink-0 overflow-y-auto border-r border-slate-200 bg-slate-900 text-slate-100 flex flex-col justify-between">
         <div>
           <div className="border-b border-slate-800 px-6 py-5">
             <div className="flex items-center gap-2.5">
@@ -164,11 +164,10 @@ export default function AppShell({
                       <Link
                         key={item.href}
                         href={item.href}
-                        className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                          active
+                        className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${active
                             ? "bg-blue-600 text-white shadow-sm"
                             : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                        }`}
+                          }`}
                       >
                         <span>{item.label}</span>
                         {item.badge && (
@@ -194,11 +193,10 @@ export default function AppShell({
                     <Link
                       key={item.href}
                       href={item.href}
-                      className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                        active
+                      className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${active
                           ? "bg-blue-600 text-white shadow-sm"
                           : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                      }`}
+                        }`}
                     >
                       {item.label}
                     </Link>
@@ -216,11 +214,10 @@ export default function AppShell({
                 {user.fullName || user.username}
               </span>
               <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                  user.role === "ADMIN"
+                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${user.role === "ADMIN"
                     ? "bg-amber-500/20 text-amber-300"
                     : "bg-emerald-500/20 text-emerald-300"
-                }`}
+                  }`}
               >
                 {user.role}
               </span>

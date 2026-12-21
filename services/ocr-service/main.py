@@ -59,13 +59,16 @@ def parse_cccd_lines(lines: list[str]) -> OcrResponse:
     raw_text = "\n".join(lines)
     normalized_digits = raw_text.replace("O", "0").replace("o", "0")
 
-    # 1. National ID (12 digits starting with 0, or 12/9 digits)
+    # 1. National ID (12 digits starting with 0, or 12/9 digits, tolerating spaces)
+    no_line_match = re.search(r"(?:số|so|no\.?)[:\s/]*([0-9\s]{12,16})", normalized_digits, re.I)
+    compact_no = re.sub(r"\s+", "", no_line_match.group(1)) if no_line_match else ""
     id_match = (
-        re.search(r"\b(0\d{11})\b", normalized_digits)
-        or re.search(r"\b(\d{12})\b", normalized_digits)
-        or re.search(r"\b(\d{9})\b", normalized_digits)
+        re.search(r"(?<!\d)(0\d{11})(?!\d)", normalized_digits)
+        or re.search(r"(?<!\d)(\d{12})(?!\d)", normalized_digits)
+        or re.search(r"(?<!\d)0(\d{12})(?!\d)", normalized_digits)
+        or re.search(r"(?<!\d)(\d{9})(?!\d)", normalized_digits)
     )
-    national_id = id_match.group(1) if id_match else ""
+    national_id = compact_no if len(compact_no) in (9, 12) else (id_match.group(1) if id_match else "")
 
     # 2. Date of birth (DD/MM/YYYY)
     dob = ""
@@ -107,10 +110,10 @@ def parse_cccd_lines(lines: list[str]) -> OcrResponse:
     # 4. Address (Nơi thường trú)
     address = ""
     stop_addr_re = re.compile(
-        r"c[óo]\s*gi[áa]|co\s*gia|date\s*of\s*expir\w*|\b\d{2}/\d{2}/\d{4}\b",
+        r"c[óo]\s*gi[áa]|co\s*gia|date\s*of\b|\b\d{2}/\d{2}/\d{4}\b",
         re.I,
     )
-    strip_noise_re = re.compile(r"\bdate\s*of\s*expir\w*\b[:\s]*", re.I)
+    strip_noise_re = re.compile(r"\bdate\s*of\s*(?:expir\w*|\d+)?\b[:\s]*", re.I)
     label_addr_re = re.compile(
         r"^.*?(?:place\s*of\s*residence|n[ơo]i\s*th[ườuở]ng\s*tr[úu]|th[ườuở]ng\s*tr[úu]|thuong\s*tru|residence)\s*[:\-]*\s*",
         re.I,
@@ -127,6 +130,14 @@ def parse_cccd_lines(lines: list[str]) -> OcrResponse:
                 addr_parts.append(cand)
             address = ", ".join(addr_parts)
             break
+
+    if not address:
+        for i, line in enumerate(lines):
+            if re.search(r"date\s*of\s*expir\w*", line, re.I) and i + 1 < len(lines):
+                cand = strip_noise_re.sub("", lines[i + 1]).strip()
+                if cand and not stop_addr_re.search(cand):
+                    address = cand
+                    break
 
     return OcrResponse(
         nationalId=national_id,

@@ -91,6 +91,16 @@ public class AccountLedgerService {
         return createPendingOpeningRequestInternal(principal.getUserId(), cust, requestedType);
     }
 
+    public UUID internalResolveUserIdByAccountNumber(String accountNumber) {
+        if (accountNumber == null || accountNumber.isBlank()) {
+            return null;
+        }
+        return accountRepository.findByAccountNumber(accountNumber.trim())
+                .filter(acc -> acc.getAccountType() != AccountType.SYSTEM && acc.getUserId() != null)
+                .map(Account::getUserId)
+                .orElse(null);
+    }
+
     @Transactional
     public AccountOpeningRequestDto internalCreateInitialRequest(InternalInitialAccountRequest req) {
         CustomerSummaryDto cust = customerClient.findByCustomerId(req.getCustomerId());
