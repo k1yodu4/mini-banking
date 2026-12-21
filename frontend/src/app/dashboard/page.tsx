@@ -35,7 +35,27 @@ export default function DashboardPage() {
         apiFetch<PageResponse<Transaction>>("/api/v1/transactions?page=0&size=8"),
       ]);
       setAccounts(accs);
-      setMyRequests(reqs);
+      // Show PENDING/REJECTED requests, and APPROVED requests only on first visit after approval
+      const SEEN_KEY = "mb_seen_approved_requests";
+      let seenIds: number[] = [];
+      try {
+        seenIds = JSON.parse(localStorage.getItem(SEEN_KEY) || "[]");
+      } catch {
+        seenIds = [];
+      }
+      const visibleReqs = reqs.filter(
+        (r) => r.status !== "APPROVED" || !seenIds.includes(r.id)
+      );
+      const newlySeenApproved = visibleReqs
+        .filter((r) => r.status === "APPROVED")
+        .map((r) => r.id);
+      if (newlySeenApproved.length > 0) {
+        localStorage.setItem(
+          SEEN_KEY,
+          JSON.stringify(Array.from(new Set([...seenIds, ...newlySeenApproved])))
+        );
+      }
+      setMyRequests(visibleReqs);
       setRecentTx(txPage.content);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể tải dữ liệu");
@@ -118,27 +138,6 @@ export default function DashboardPage() {
           <p className="text-sm text-slate-500">
             Số dư khả dụng theo thời gian thực • Đồng bộ hồ sơ khách hàng gốc
           </p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={loadData}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Làm mới
-          </button>
-          <button
-            onClick={handleSubmitAccountRequest}
-            disabled={submittingReq}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
-          >
-            {submittingReq
-              ? "Đang gửi..."
-              : hasActivePayment
-              ? "Yêu cầu Mở TK Thanh toán"
-              : hasPendingRequest
-              ? "Đang chờ duyệt mở TK..."
-              : "+ Gửi Yêu cầu Mở TK Thanh toán"}
-          </button>
         </div>
       </div>
 

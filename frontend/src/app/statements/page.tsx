@@ -69,9 +69,9 @@ export default function StatementsPage() {
     search(0);
   }, [search]);
 
-  async function handleExport(format: "PDF" | "CSV") {
+  async function handleExport(format: "PDF" | "XLSX") {
     if (!accountId) {
-      setError("Vui lòng chọn 1 tài khoản cụ thể để xuất sao kê PDF/CSV");
+      setError("Vui lòng chọn 1 tài khoản cụ thể để xuất sao kê Excel/PDF");
       return;
     }
     setError("");
@@ -97,22 +97,22 @@ export default function StatementsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Lịch sử Giao dịch & Xuất Sao kê</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Tra cứu theo tài khoản, kỳ hạn, mã tham chiếu và tải sao kê PDF / CSV (FR-14, FR-15)
+            Tra cứu theo tài khoản, kỳ hạn, mã tham chiếu và tải sao kê Excel / PDF (FR-14, FR-15)
           </p>
         </div>
 
         <div className="flex gap-2">
           <button
-            onClick={() => handleExport("CSV")}
-            className="rounded-xl border border-emerald-600 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+            onClick={() => handleExport("XLSX")}
+            className="rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
           >
-            ⬇ Xuất Sao kê CSV
+            ⬇ Xuất Excel (.xlsx)
           </button>
           <button
             onClick={() => handleExport("PDF")}
             className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
           >
-            ⬇ Xuất Sao kê PDF
+            ⬇ Xuất PDF
           </button>
         </div>
       </div>

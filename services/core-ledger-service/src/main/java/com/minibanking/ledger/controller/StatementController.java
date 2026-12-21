@@ -35,16 +35,20 @@ public class StatementController {
             @RequestParam(name = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(name = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(name = "format", defaultValue = "PDF") String format) {
-        boolean isCsv = "CSV".equalsIgnoreCase(format);
-        byte[] content = isCsv
-                ? statementService.exportCsv(accountId, fromDate, toDate)
-                : statementService.exportPdf(accountId, fromDate, toDate);
-
-        String ext = isCsv ? "csv" : "pdf";
+        boolean isXlsx = "XLSX".equalsIgnoreCase(format) || "EXCEL".equalsIgnoreCase(format);
+        byte[] content;
+        String ext;
+        MediaType mediaType;
+        if (isXlsx) {
+            content = statementService.exportXlsx(accountId, fromDate, toDate);
+            ext = "xlsx";
+            mediaType = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        } else {
+            content = statementService.exportPdf(accountId, fromDate, toDate);
+            ext = "pdf";
+            mediaType = MediaType.APPLICATION_PDF;
+        }
         String filename = "statement_acc_" + accountId + "." + ext;
-        MediaType mediaType = isCsv
-                ? MediaType.parseMediaType("text/csv; charset=UTF-8")
-                : MediaType.APPLICATION_PDF;
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

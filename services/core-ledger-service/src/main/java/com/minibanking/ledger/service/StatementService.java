@@ -11,6 +11,17 @@ import com.minibanking.ledger.entity.NormalBalance;
 import com.minibanking.ledger.repository.LedgerEntryRepository;
 import lombok.Builder;
 import lombok.Data;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.DataFormat;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
@@ -106,34 +117,151 @@ public class StatementService {
                 .build();
     }
 
-    public byte[] exportCsv(Long accountId, LocalDate fromDate, LocalDate toDate) {
+    public byte[] exportXlsx(Long accountId, LocalDate fromDate, LocalDate toDate) {
         StatementData data = buildStatement(accountId, fromDate, toDate);
-        StringBuilder sb = new StringBuilder();
-        sb.append('\uFEFF');
-        sb.append("SAO KE TAI KHOAN NGAN HANG MINI-BANKING\n");
-        sb.append("So tai khoan,").append(escapeCsv(data.getAccount().getAccountNumber())).append("\n");
-        sb.append("Chu tai khoan,").append(escapeCsv(data.getAccount().getAccountName())).append("\n");
-        sb.append("Loai tai khoan,").append(data.getAccount().getAccountType()).append("\n");
-        sb.append("Ky sao ke,").append(data.getFromDate()).append(" -> ").append(data.getToDate()).append("\n");
-        sb.append("So du dau ky,").append(data.getOpeningBalance().toPlainString()).append("\n\n");
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Sao Ke");
 
-        sb.append("Thoi gian,Ma tham chieu,Ghi No (DEBIT -),Ghi Co (CREDIT +),So du sau GD,Dien giai\n");
-        for (LedgerEntry e : data.getEntries()) {
-            String debitStr = e.getEntryType() == EntryType.DEBIT ? e.getAmount().toPlainString() : "0";
-            String creditStr = e.getEntryType() == EntryType.CREDIT ? e.getAmount().toPlainString() : "0";
-            sb.append(DT_FMT.format(e.getCreatedAt())).append(",")
-                    .append(escapeCsv(e.getReferenceCode())).append(",")
-                    .append(debitStr).append(",")
-                    .append(creditStr).append(",")
-                    .append(e.getBalanceAfter().toPlainString()).append(",")
-                    .append(escapeCsv(e.getDescription()))
-                    .append("\n");
+            org.apache.poi.ss.usermodel.Font titleFont = workbook.createFont();
+            titleFont.setBold(true);
+            titleFont.setFontHeightInPoints((short) 14);
+            CellStyle titleStyle = workbook.createCellStyle();
+            titleStyle.setFont(titleFont);
+
+            org.apache.poi.ss.usermodel.Font boldFont = workbook.createFont();
+            boldFont.setBold(true);
+            CellStyle boldStyle = workbook.createCellStyle();
+            boldStyle.setFont(boldFont);
+
+            org.apache.poi.ss.usermodel.Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerFont.setColor(IndexedColors.WHITE.getIndex());
+            CellStyle headerStyle = workbook.createCellStyle();
+            headerStyle.setFont(headerFont);
+            headerStyle.setFillForegroundColor(IndexedColors.DARK_BLUE.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            headerStyle.setAlignment(HorizontalAlignment.CENTER);
+            headerStyle.setBorderBottom(BorderStyle.THIN);
+            headerStyle.setBorderTop(BorderStyle.THIN);
+            headerStyle.setBorderLeft(BorderStyle.THIN);
+            headerStyle.setBorderRight(BorderStyle.THIN);
+
+            DataFormat df = workbook.createDataFormat();
+            CellStyle moneyStyle = workbook.createCellStyle();
+            moneyStyle.setDataFormat(df.getFormat("#,##0.##"));
+            moneyStyle.setAlignment(HorizontalAlignment.RIGHT);
+            moneyStyle.setBorderBottom(BorderStyle.THIN);
+            moneyStyle.setBorderTop(BorderStyle.THIN);
+            moneyStyle.setBorderLeft(BorderStyle.THIN);
+            moneyStyle.setBorderRight(BorderStyle.THIN);
+
+            CellStyle boldMoneyStyle = workbook.createCellStyle();
+            boldMoneyStyle.cloneStyleFrom(moneyStyle);
+            boldMoneyStyle.setFont(boldFont);
+
+            CellStyle textStyle = workbook.createCellStyle();
+            textStyle.setBorderBottom(BorderStyle.THIN);
+            textStyle.setBorderTop(BorderStyle.THIN);
+            textStyle.setBorderLeft(BorderStyle.THIN);
+            textStyle.setBorderRight(BorderStyle.THIN);
+            textStyle.setWrapText(true);
+
+            int rowIdx = 0;
+            Row titleRow = sheet.createRow(rowIdx++);
+            Cell titleCell = titleRow.createCell(0);
+            titleCell.setCellValue("SAO KÊ TÀI KHOẢN NGÂN HÀNG MINI-BANKING");
+            titleCell.setCellStyle(titleStyle);
+
+            addMetaRow(sheet, rowIdx++, "Số tài khoản", data.getAccount().getAccountNumber(), boldStyle);
+            addMetaRow(sheet, rowIdx++, "Chủ tài khoản", data.getAccount().getAccountName(), boldStyle);
+            addMetaRow(sheet, rowIdx++, "Loại tài khoản", String.valueOf(data.getAccount().getAccountType()), boldStyle);
+            addMetaRow(sheet, rowIdx++, "Kỳ sao kê", data.getFromDate() + " -> " + data.getToDate(), boldStyle);
+
+            Row openRow = sheet.createRow(rowIdx++);
+            Cell openLabel = openRow.createCell(0);
+            openLabel.setCellValue("Số dư đầu kỳ");
+            openLabel.setCellStyle(boldStyle);
+            Cell openVal = openRow.createCell(1);
+            openVal.setCellValue(data.getOpeningBalance().doubleValue());
+            openVal.setCellStyle(boldMoneyStyle);
+
+            rowIdx++; // blank row
+
+            String[] headers = {"Thời gian", "Mã tham chiếu", "Ghi Nợ (DEBIT -)", "Ghi Có (CREDIT +)", "Số dư sau GD", "Diễn giải"};
+            Row headerRow = sheet.createRow(rowIdx++);
+            for (int c = 0; c < headers.length; c++) {
+                Cell cell = headerRow.createCell(c);
+                cell.setCellValue(headers[c]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            for (LedgerEntry e : data.getEntries()) {
+                Row row = sheet.createRow(rowIdx++);
+                Cell c0 = row.createCell(0);
+                c0.setCellValue(DT_FMT.format(e.getCreatedAt()));
+                c0.setCellStyle(textStyle);
+
+                Cell c1 = row.createCell(1);
+                c1.setCellValue(e.getReferenceCode() != null ? e.getReferenceCode() : "");
+                c1.setCellStyle(textStyle);
+
+                Cell c2 = row.createCell(2);
+                c2.setCellValue(e.getEntryType() == EntryType.DEBIT ? e.getAmount().doubleValue() : 0.0);
+                c2.setCellStyle(moneyStyle);
+
+                Cell c3 = row.createCell(3);
+                c3.setCellValue(e.getEntryType() == EntryType.CREDIT ? e.getAmount().doubleValue() : 0.0);
+                c3.setCellStyle(moneyStyle);
+
+                Cell c4 = row.createCell(4);
+                c4.setCellValue(e.getBalanceAfter().doubleValue());
+                c4.setCellStyle(moneyStyle);
+
+                Cell c5 = row.createCell(5);
+                c5.setCellValue(e.getDescription() != null ? e.getDescription() : "");
+                c5.setCellStyle(textStyle);
+            }
+
+            rowIdx++; // blank row
+            addSummaryRow(sheet, rowIdx++, "Tổng phát sinh Nợ", data.getTotalDebit(), boldStyle, boldMoneyStyle);
+            addSummaryRow(sheet, rowIdx++, "Tổng phát sinh Có", data.getTotalCredit(), boldStyle, boldMoneyStyle);
+            addSummaryRow(sheet, rowIdx++, "Số dư cuối kỳ", data.getClosingBalance(), boldStyle, boldMoneyStyle);
+
+            // Auto-fit column width for every column with generous padding
+            int[] minWidths = {22, 26, 20, 20, 22, 42};
+            for (int c = 0; c < headers.length; c++) {
+                sheet.autoSizeColumn(c);
+                int padded = sheet.getColumnWidth(c) + 1024;
+                int minWidth = minWidths[c] * 256;
+                int maxWidth = 80 * 256;
+                sheet.setColumnWidth(c, Math.min(maxWidth, Math.max(minWidth, padded)));
+            }
+
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to export XLSX statement", e);
         }
-        sb.append("\nTong phat sinh No,").append(data.getTotalDebit().toPlainString()).append("\n");
-        sb.append("Tong phat sinh Co,").append(data.getTotalCredit().toPlainString()).append("\n");
-        sb.append("So du cuoi ky,").append(data.getClosingBalance().toPlainString()).append("\n");
+    }
 
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    private void addMetaRow(Sheet sheet, int rowIdx, String label, String value, CellStyle labelStyle) {
+        Row row = sheet.createRow(rowIdx);
+        Cell c0 = row.createCell(0);
+        c0.setCellValue(label);
+        c0.setCellStyle(labelStyle);
+        Cell c1 = row.createCell(1);
+        c1.setCellValue(value != null ? value : "");
+    }
+
+    private void addSummaryRow(Sheet sheet, int rowIdx, String label, BigDecimal value,
+                               CellStyle labelStyle, CellStyle moneyStyle) {
+        Row row = sheet.createRow(rowIdx);
+        Cell c0 = row.createCell(0);
+        c0.setCellValue(label);
+        c0.setCellStyle(labelStyle);
+        Cell c1 = row.createCell(1);
+        c1.setCellValue(value != null ? value.doubleValue() : 0.0);
+        c1.setCellStyle(moneyStyle);
     }
 
     public byte[] exportPdf(Long accountId, LocalDate fromDate, LocalDate toDate) {
@@ -169,10 +297,33 @@ public class StatementService {
             summary.setSpacingAfter(14);
             doc.add(summary);
 
-            PdfPTable table = new PdfPTable(new float[]{18f, 20f, 14f, 14f, 16f, 30f});
+            String[] headers = {"Date / Time", "Reference Code", "Debit (-)", "Credit (+)", "Balance After", "Description"};
+            int[] maxLens = new int[headers.length];
+            for (int i = 0; i < headers.length; i++) {
+                maxLens[i] = headers[i].length();
+            }
+            for (LedgerEntry e : data.getEntries()) {
+                String dt = DT_FMT.format(e.getCreatedAt());
+                String ref = e.getReferenceCode() != null ? e.getReferenceCode() : "";
+                String deb = e.getEntryType() == EntryType.DEBIT ? fmt(e.getAmount()) : "-";
+                String cre = e.getEntryType() == EntryType.CREDIT ? fmt(e.getAmount()) : "-";
+                String bal = fmt(e.getBalanceAfter());
+                String desc = toAsciiSafe(e.getDescription());
+                maxLens[0] = Math.max(maxLens[0], dt.length());
+                maxLens[1] = Math.max(maxLens[1], ref.length());
+                maxLens[2] = Math.max(maxLens[2], deb.length());
+                maxLens[3] = Math.max(maxLens[3], cre.length());
+                maxLens[4] = Math.max(maxLens[4], bal.length());
+                maxLens[5] = Math.max(maxLens[5], Math.min(desc.length(), 55));
+            }
+            float[] colWidths = new float[headers.length];
+            for (int i = 0; i < headers.length; i++) {
+                colWidths[i] = Math.max(10f, maxLens[i] + 4f);
+            }
+
+            PdfPTable table = new PdfPTable(colWidths);
             table.setWidthPercentage(100);
 
-            String[] headers = {"Date / Time", "Reference Code", "Debit (-)", "Credit (+)", "Balance After", "Description"};
             for (String h : headers) {
                 PdfPCell hc = new PdfPCell(new Phrase(h, headerFont));
                 hc.setBackgroundColor(new Color(30, 64, 175));
@@ -206,16 +357,6 @@ public class StatementService {
 
     private String fmt(BigDecimal val) {
         return MONEY_FMT.format(val);
-    }
-
-    private String escapeCsv(String input) {
-        if (input == null) {
-            return "";
-        }
-        if (input.contains(",") || input.contains("\"") || input.contains("\n")) {
-            return "\"" + input.replace("\"", "\"\"") + "\"";
-        }
-        return input;
     }
 
     private String toAsciiSafe(String input) {
