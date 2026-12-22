@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import OtpModal from "@/components/OtpModal";
 import {
@@ -26,6 +27,17 @@ function formatDateVN(d: Date): string {
 }
 
 export default function SavingsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải...</div>}>
+      <SavingsPageContent />
+    </Suspense>
+  );
+}
+
+function SavingsPageContent() {
+  const searchParams = useSearchParams();
+  const activeTab = searchParams.get("tab") === "list" ? "list" : "open";
+
   const [products, setProducts] = useState<SavingProduct[]>([]);
   const [paymentAccounts, setPaymentAccounts] = useState<Account[]>([]);
   const [deposits, setDeposits] = useState<SavingDeposit[]>([]);
@@ -212,6 +224,7 @@ export default function SavingsPage() {
       )}
 
       {/* 3-Step Vertical Stepper Wizard */}
+      {activeTab === "open" && (
       <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
         {/* Step 1 Header */}
         <div className="flex items-center gap-3">
@@ -443,8 +456,10 @@ export default function SavingsPage() {
           </span>
         </div>
       </div>
+      )}
 
       {/* Existing Deposits List */}
+      {activeTab === "list" && (
       <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-base font-bold text-slate-900">Danh sách Sổ Tiết kiệm của tôi</h2>
@@ -530,6 +545,7 @@ export default function SavingsPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Early Withdrawal Warning Modal before OTP */}
       {earlyWarningDeposit && (() => {

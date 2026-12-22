@@ -47,6 +47,12 @@ export default function AppShell({
   const [ready, setReady] = useState(false);
   const [showIdleWarning, setShowIdleWarning] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(60);
+  const [openTransferMenu, setOpenTransferMenu] = useState(
+    () => pathname === "/transfer" || pathname === "/beneficiaries"
+  );
+  const [openSavingsMenu, setOpenSavingsMenu] = useState(
+    () => pathname === "/savings"
+  );
 
   useEffect(() => {
     const stored = getStoredUser();
@@ -188,21 +194,119 @@ export default function AppShell({
                 Ngân hàng Số
               </div>
               <div className="space-y-1">
-                {CUSTOMER_NAV.map((item) => {
-                  const active = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${active
-                        ? "bg-blue-600 text-white shadow-sm"
+                <Link
+                  href="/dashboard"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                    pathname === "/dashboard"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  Tổng quan & Tài khoản
+                </Link>
+
+                {/* Collapsible Group: Chuyển tiền */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenTransferMenu((v) => !v)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                      pathname === "/transfer" || pathname === "/beneficiaries"
+                        ? "text-white bg-slate-800/80"
                         : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>⇄</span>
+                      <span>Chuyển tiền</span>
+                    </span>
+                    <span className={`text-xs transition-transform ${openTransferMenu ? "rotate-180" : ""}`}>
+                      ▾
+                    </span>
+                  </button>
+                  {openTransferMenu && (
+                    <div className="mt-1 ml-6 space-y-1 border-l border-slate-700 pl-3">
+                      <Link
+                        href="/transfer"
+                        className={`block rounded-lg px-2.5 py-2 text-sm transition ${
+                          pathname === "/transfer"
+                            ? "bg-blue-600 text-white font-semibold"
+                            : "text-slate-400 hover:bg-slate-800 hover:text-white"
                         }`}
-                    >
-                      {item.label}
-                    </Link>
-                  );
-                })}
+                      >
+                        Chuyển tiền
+                      </Link>
+                      <Link
+                        href="/beneficiaries"
+                        className={`block rounded-lg px-2.5 py-2 text-sm transition ${
+                          pathname === "/beneficiaries"
+                            ? "bg-blue-600 text-white font-semibold"
+                            : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                        }`}
+                      >
+                        Danh sách thụ hưởng
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible Group: Tiết kiệm và đầu tư */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSavingsMenu((v) => !v)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                      pathname === "/savings"
+                        ? "text-white bg-slate-800/80"
+                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>🐷</span>
+                      <span>Tiết kiệm và đầu tư</span>
+                    </span>
+                    <span className={`text-xs transition-transform ${openSavingsMenu ? "rotate-180" : ""}`}>
+                      ▾
+                    </span>
+                  </button>
+                  {openSavingsMenu && (
+                    <div className="mt-1 ml-6 space-y-1 border-l border-slate-700 pl-3">
+                      <Link
+                        href="/savings?tab=open"
+                        className="block rounded-lg px-2.5 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                      >
+                        Mở tài khoản tiền gửi số
+                      </Link>
+                      <Link
+                        href="/savings?tab=list"
+                        className="block rounded-lg px-2.5 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                      >
+                        Tiền gửi số
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
+                <Link
+                  href="/statements"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                    pathname === "/statements"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  Lịch sử & Xuất Sao kê
+                </Link>
+                <Link
+                  href="/profile"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                    pathname === "/profile"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  Hồ sơ & Bảo mật
+                </Link>
               </div>
             </div>
           </nav>
