@@ -16,7 +16,7 @@ public class CommonAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public JwtUtil jwtUtil(@Value("${app.jwt.secret:MiniBankingSuperSecretKeyForJwtSigning2026SecureLab!}") String secret) {
+    public JwtUtil jwtUtil(@Value("${app.jwt.secret}") String secret) {
         return new JwtUtil(secret);
     }
 
@@ -24,7 +24,7 @@ public class CommonAutoConfiguration {
     @ConditionalOnMissingBean
     public AuditClient auditClient(
             @Value("${app.services.audit-url:http://localhost:8085}") String auditUrl,
-            @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
+            @Value("${app.internal.secret}") String internalSecret) {
         return new AuditClient(auditUrl, internalSecret);
     }
 

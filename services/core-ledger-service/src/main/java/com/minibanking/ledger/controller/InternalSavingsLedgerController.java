@@ -17,7 +17,7 @@ public class InternalSavingsLedgerController {
 
     public InternalSavingsLedgerController(
             AccountLedgerService accountLedgerService,
-            @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
+            @Value("${app.internal.secret}") String internalSecret) {
         this.accountLedgerService = accountLedgerService;
         this.internalSecret = internalSecret;
     }

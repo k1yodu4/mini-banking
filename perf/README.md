@@ -10,7 +10,7 @@ winget install GrafanaLabs.k6
 *(Sau khi cài xong, mở lại cửa sổ PowerShell mới để nhận lệnh `k6`).*
 
 ## 2. Đảm bảo các service đang chạy
-Khởi động PostgreSQL trên máy ảo VMware (`10.253.1.147:5432`) cùng các service Backend (`api-gateway`, `auth-service`, `customer-service`, `core-ledger-service`, `saving-service`, `audit-service`).
+Khởi động PostgreSQL trên máy ảo VMware  cùng các service Backend (`api-gateway`, `auth-service`, `customer-service`, `core-ledger-service`, `saving-service`, `audit-service`).
 
 ## 3. Các kịch bản chạy kiểm thử
 

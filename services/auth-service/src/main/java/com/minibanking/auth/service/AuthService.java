@@ -87,7 +87,7 @@ public class AuthService {
                        ObjectMapper objectMapper,
                        @Value("${app.services.customer-url:http://localhost:8082}") String customerUrl,
                        @Value("${app.services.ledger-url:http://localhost:8083}") String ledgerUrl,
-                       @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
+                       @Value("${app.internal.secret}") String internalSecret) {
         this.userRepository = userRepository;
         this.emailOtpService = emailOtpService;
         this.refreshTokenRepository = refreshTokenRepository;

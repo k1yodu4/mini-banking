@@ -42,10 +42,10 @@ foreach ($f in $xmlFiles) {
 Write-Host ("  => TONG CONG JAVA: {0} tests | PASS: {1} | FAIL: {2} | ERROR: {3}" -f $totalTests, ($totalTests - $totalFailures - $totalErrors - $totalSkipped), $totalFailures, $totalErrors) -ForegroundColor Cyan
 
 # 2. Python OCR Service (pytest)
-Write-Host "`n[2/3] Kiem tra & chay pytest cho ocr-service..." -ForegroundColor Yellow
+Write-Host "`n[2/4] Kiem tra & chay pytest cho ocr-service..." -ForegroundColor Yellow
 if (Get-Command pytest -ErrorAction SilentlyContinue) {
     Push-Location "services/ocr-service"
-    pytest -v
+    pytest -v --junitxml=target/surefire-reports/TEST-ocr-service.xml
     $pyExit = $LASTEXITCODE
     Pop-Location
     if ($pyExit -ne 0) {
@@ -56,8 +56,20 @@ if (Get-Command pytest -ErrorAction SilentlyContinue) {
     Write-Host "  [SKIP] Chua cai pytest. Cai bang: pip install pytest httpx" -ForegroundColor DarkGray
 }
 
-# 3. Optional: k6 Performance & Race Condition Smoke Test
-Write-Host "`n[3/3] Kiem thu hieu nang k6..." -ForegroundColor Yellow
+# 3. Export Excel (.xlsx) & CSV Test Report
+Write-Host "`n[3/4] Xuat bang Bao cao Kiem thu ra Excel (.xlsx) & CSV..." -ForegroundColor Yellow
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    python scripts/export_test_report.py
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[FAIL] Xuat bao cao Excel that bai." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+} else {
+    Write-Host "  [SKIP] Khong tim thay Python de xuat bao cao Excel." -ForegroundColor DarkGray
+}
+
+# 4. Optional: k6 Performance & Race Condition Smoke Test
+Write-Host "`n[4/4] Kiem thu hieu nang k6..." -ForegroundColor Yellow
 if ($IncludeK6) {
     if (Get-Command k6 -ErrorAction SilentlyContinue) {
         k6 run -e PROFILE=smoke perf/k6-banking-load-test.js

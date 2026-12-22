@@ -27,8 +27,12 @@ public class KycEncryptionService {
     private final SecureRandom secureRandom = new SecureRandom();
 
     public KycEncryptionService(
-            @Value("${app.kyc.encryption-key:MiniBankingKycMasterKeyAes256Gcm2026Secure!}") String rawKey,
+            @Value("${app.kyc.encryption-key}") String rawKey,
             @Value("${app.kyc.storage-dir:./data/kyc-encrypted}") String storageDir) {
+        if (rawKey == null || rawKey.trim().length() < 16) {
+            throw new IllegalArgumentException(
+                    "KYC_ENCRYPTION_KEY must be configured in .env / environment (at least 16 characters)");
+        }
         try {
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
             byte[] keyBytes = sha256.digest(rawKey.getBytes(StandardCharsets.UTF_8));

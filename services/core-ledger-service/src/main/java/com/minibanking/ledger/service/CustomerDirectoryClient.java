@@ -21,7 +21,7 @@ public class CustomerDirectoryClient {
     public CustomerDirectoryClient(
             ObjectMapper objectMapper,
             @Value("${app.services.customer-url:http://localhost:8082}") String customerUrl,
-            @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
+            @Value("${app.internal.secret}") String internalSecret) {
         this.objectMapper = objectMapper;
         this.internalSecret = internalSecret;
         this.restClient = RestClient.builder().baseUrl(customerUrl).build();

@@ -32,7 +32,7 @@ public class AuditLogController {
     private final String internalSecret;
 
     public AuditLogController(AuditLogRepository auditLogRepository,
-                              @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
+                              @Value("${app.internal.secret}") String internalSecret) {
         this.auditLogRepository = auditLogRepository;
         this.internalSecret = internalSecret;
     }

@@ -83,7 +83,7 @@ public class SavingService {
                          PlatformTransactionManager transactionManager,
                          JdbcTemplate jdbcTemplate,
                          @Value("${app.services.ledger-url:http://localhost:8083}") String ledgerUrl,
-                         @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret,
+                         @Value("${app.internal.secret}") String internalSecret,
                          @Value("${app.services.ledger-connect-timeout-ms:3000}") int connectTimeoutMs,
                          @Value("${app.services.ledger-read-timeout-ms:5000}") int readTimeoutMs) {
         this(

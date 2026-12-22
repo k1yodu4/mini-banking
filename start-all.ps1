@@ -20,6 +20,28 @@ $LogDir = Join-Path $RootDir "logs"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
+# Load environment variables from .env (if present) without overriding pre-set non-empty OS env vars
+$EnvFile = Join-Path $RootDir ".env"
+if (Test-Path $EnvFile) {
+    Write-Host "[ENV]   Dang nap cau hinh bao mat tu file .env..." -ForegroundColor Cyan
+    Get-Content $EnvFile | ForEach-Object {
+        $line = $_.Trim()
+        if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
+            $parts = $line.Split("=", 2)
+            $key = $parts[0].Trim()
+            $val = $parts[1].Trim()
+            if (($val.StartsWith('"') -and $val.EndsWith('"')) -or ($val.StartsWith("'") -and $val.EndsWith("'"))) {
+                $val = $val.Substring(1, $val.Length - 2)
+            }
+            if ($key -and $val) {
+                [Environment]::SetEnvironmentVariable($key, $val, "Process")
+            }
+        }
+    }
+} else {
+    Write-Host "[WARN]  Khong tim thay file .env tai $EnvFile (hay copy tu .env.example)!" -ForegroundColor Yellow
+}
+
 # Locate Maven
 $MvnCmd = "mvn"
 if (-not (Get-Command "mvn" -ErrorAction SilentlyContinue)) {

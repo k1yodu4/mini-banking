@@ -1,0 +1,99 @@
+name: Mini-Banking CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-and-ocr-tests:
+    name: Backend (Maven Test) & OCR Pytest + Excel Report
+    runs-on: ubuntu-latest
+
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: mini_banking_ci
+      DB_USER: postgres
+      DB_PASSWORD: ci_dummy_db_password_not_for_prod
+      JWT_SECRET: CiOnlyJwtSecretKeyWithAtLeast32Characters2026!
+      INTERNAL_SECRET: CiOnlyInternalSharedSecret2026!
+      KYC_ENCRYPTION_KEY: CiOnlyAes256GcmMasterKeyWith32Chars2026!
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run Maven JUnit 5 Tests (common-core & 6 Spring Boot services)
+        run: mvn -B -f services/pom.xml test
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/ocr-service/requirements.txt
+
+      - name: Run Python OCR Service Unit Tests (pytest)
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi uvicorn pillow numpy rapidocr-onnxruntime pytest httpx
+          pytest services/ocr-service/test_main.py -v --junitxml=services/ocr-service/target/surefire-reports/TEST-ocr-service.xml
+
+      - name: Export Consolidated Test Report (.xlsx & .csv)
+        if: always()
+        run: |
+          python scripts/export_test_report.py
+          echo "## 📊 Kết quả Kiểm thử Tự động Mini-Banking" >> $GITHUB_STEP_SUMMARY
+          echo "- Đã kết xuất báo cáo **Excel (.xlsx)** và **CSV (.csv)** trong mục **Artifacts** của lần chạy này." >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload Test Reports (Excel, CSV & Surefire XML)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-banking-test-reports
+          path: |
+            reports/MiniBanking_BaoCao_KiemThu.xlsx
+            reports/MiniBanking_BaoCao_KiemThu.csv
+            services/**/target/surefire-reports/TEST-*.xml
+          retention-days: 30
+
+  frontend-typecheck:
+    name: Frontend (Next.js TypeScript Check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript compiler check
+        run: npx tsc --noEmit

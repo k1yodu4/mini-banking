@@ -21,7 +21,7 @@ public class InternalCustomerController {
     private final String internalSecret;
 
     public InternalCustomerController(CustomerService customerService,
-                                      @Value("${app.internal.secret:MiniBankingInternalSecret2026}") String internalSecret) {
+                                      @Value("${app.internal.secret}") String internalSecret) {
         this.customerService = customerService;
         this.internalSecret = internalSecret;
     }

@@ -20,11 +20,11 @@ public class JwtUtil {
     private final SecretKey secretKey;
 
     public JwtUtil(String secret) {
-        String padded = secret;
-        while (padded.getBytes(StandardCharsets.UTF_8).length < 32) {
-            padded = padded + secret;
+        if (secret == null || secret.trim().getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException(
+                    "JWT_SECRET must be configured in .env / environment and be at least 32 characters (256-bit)");
         }
-        this.secretKey = Keys.hmacShaKeyFor(padded.getBytes(StandardCharsets.UTF_8));
+        this.secretKey = Keys.hmacShaKeyFor(secret.trim().getBytes(StandardCharsets.UTF_8));
     }
 
     public String generateAccessToken(UUID userId, String username, Role role, long ttlSeconds) {
