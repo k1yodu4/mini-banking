@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: mini-bank
+  name: mb
   labels:
     app.kubernetes.io/part-of: mini-banking
-    kubernetes.io/metadata.name: mini-bank
+    kubernetes.io/metadata.name: mb

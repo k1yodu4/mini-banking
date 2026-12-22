@@ -11,7 +11,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: audit-service
-  namespace: mini-bank
+  namespace: mb
   labels:
     app: audit-service
     tier: internal
@@ -68,7 +68,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: audit-service
-  namespace: mini-bank
+  namespace: mb
 spec:
   type: ClusterIP
   selector:
@@ -86,7 +86,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: customer-service
-  namespace: mini-bank
+  namespace: mb
   labels:
     app: customer-service
     tier: internal
@@ -150,7 +150,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: customer-service
-  namespace: mini-bank
+  namespace: mb
 spec:
   type: ClusterIP
   selector:
@@ -168,7 +168,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: core-ledger-service
-  namespace: mini-bank
+  namespace: mb
   labels:
     app: core-ledger-service
     tier: internal
@@ -234,7 +234,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: core-ledger-service
-  namespace: mini-bank
+  namespace: mb
 spec:
   type: ClusterIP
   selector:
@@ -252,7 +252,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: auth-service
-  namespace: mini-bank
+  namespace: mb
   labels:
     app: auth-service
     tier: internal
@@ -309,7 +309,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: auth-service
-  namespace: mini-bank
+  namespace: mb
 spec:
   type: ClusterIP
   selector:
@@ -327,7 +327,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: saving-service
-  namespace: mini-bank
+  namespace: mb
   labels:
     app: saving-service
     tier: internal
@@ -384,7 +384,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: saving-service
-  namespace: mini-bank
+  namespace: mb
 spec:
   type: ClusterIP
   selector:
@@ -402,7 +402,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ocr-service
-  namespace: mini-bank
+  namespace: mb
   labels:
     app: ocr-service
     tier: internal
@@ -449,7 +449,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: ocr-service
-  namespace: mini-bank
+  namespace: mb
 spec:
   type: ClusterIP
   selector:
