@@ -38,13 +38,12 @@ public class KycEncryptionService {
             byte[] keyBytes = sha256.digest(rawKey.getBytes(StandardCharsets.UTF_8));
             this.secretKey = new SecretKeySpec(keyBytes, "AES");
             this.storageRoot = Paths.get(storageDir).toAbsolutePath().normalize();
-            Files.createDirectories(this.storageRoot);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to initialize AES-256-GCM KYC encryption service", e);
         }
     }
 
-    public String encryptAndStore(UUID customerId, String mediaType, byte[] plainBytes) {
+    public byte[] encrypt(byte[] plainBytes) {
         try {
             byte[] iv = new byte[GCM_IV_LENGTH];
             secureRandom.nextBytes(iv);
@@ -56,27 +55,16 @@ public class KycEncryptionService {
             ByteBuffer payload = ByteBuffer.allocate(GCM_IV_LENGTH + cipherText.length);
             payload.put(iv);
             payload.put(cipherText);
-
-            Path custDir = storageRoot.resolve(customerId.toString());
-            Files.createDirectories(custDir);
-            Path targetFile = custDir.resolve(mediaType.toLowerCase() + ".enc");
-            Files.write(targetFile, payload.array());
-
-            return targetFile.toString();
+            return payload.array();
         } catch (Exception e) {
             throw new IllegalStateException("Failed to encrypt KYC media asset", e);
         }
     }
 
-    public byte[] decryptFromStore(String encryptedFilePath) {
+    public byte[] decrypt(byte[] allBytes) {
         try {
-            Path filePath = Paths.get(encryptedFilePath).toAbsolutePath().normalize();
-            if (!Files.exists(filePath)) {
-                throw BusinessException.notFound("Không tìm thấy tệp định danh mã hóa trên máy chủ");
-            }
-            byte[] allBytes = Files.readAllBytes(filePath);
-            if (allBytes.length <= GCM_IV_LENGTH) {
-                throw new IllegalStateException("Corrupted encrypted KYC file");
+            if (allBytes == null || allBytes.length <= GCM_IV_LENGTH) {
+                throw new IllegalStateException("Corrupted encrypted KYC data");
             }
             byte[] iv = new byte[GCM_IV_LENGTH];
             byte[] cipherText = new byte[allBytes.length - GCM_IV_LENGTH];
@@ -86,6 +74,34 @@ public class KycEncryptionService {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
             return cipher.doFinal(cipherText);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to decrypt KYC media asset", e);
+        }
+    }
+
+    public String encryptAndStore(UUID customerId, String mediaType, byte[] plainBytes) {
+        try {
+            byte[] payload = encrypt(plainBytes);
+            Path custDir = storageRoot.resolve(customerId.toString());
+            Files.createDirectories(custDir);
+            Path targetFile = custDir.resolve(mediaType.toLowerCase() + ".enc");
+            Files.write(targetFile, payload);
+            return targetFile.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to store encrypted KYC media asset", e);
+        }
+    }
+
+    public byte[] decryptFromStore(String encryptedFilePath) {
+        if (encryptedFilePath == null || encryptedFilePath.isBlank()) {
+            throw BusinessException.notFound("Không tìm thấy dữ liệu định danh mã hóa");
+        }
+        try {
+            Path filePath = Paths.get(encryptedFilePath).toAbsolutePath().normalize();
+            if (!filePath.startsWith(storageRoot) || !Files.exists(filePath)) {
+                throw BusinessException.notFound("Không tìm thấy tệp định danh mã hóa trên máy chủ");
+            }
+            return decrypt(Files.readAllBytes(filePath));
         } catch (BusinessException be) {
             throw be;
         } catch (Exception e) {

@@ -1,0 +1,12 @@
+# Ignore local artifacts when building Docker images from repo root
+**/target/
+**/node_modules/
+frontend/.next/
+frontend/out/
+logs/
+data/
+**/data/
+.git/
+.env
+.env.*
+reports/

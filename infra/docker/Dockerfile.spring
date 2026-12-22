@@ -1,0 +1,41 @@
+# =============================================================================
+# Multi-Stage Dockerfile for all 6 Spring Boot Microservices (Java 21)
+# Build context MUST be the repository root (.) so libs/common-core is included:
+#   docker build -f infra/docker/Dockerfile.spring --build-arg SERVICE_NAME=api-gateway -t api-gateway:1.0.0 .
+# =============================================================================
+
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
+ARG SERVICE_NAME
+WORKDIR /workspace
+
+# Copy POM files first for optimal Docker layer caching
+COPY libs/common-core/pom.xml libs/common-core/pom.xml
+COPY services/pom.xml services/pom.xml
+COPY services/api-gateway/pom.xml services/api-gateway/pom.xml
+COPY services/audit-service/pom.xml services/audit-service/pom.xml
+COPY services/auth-service/pom.xml services/auth-service/pom.xml
+COPY services/core-ledger-service/pom.xml services/core-ledger-service/pom.xml
+COPY services/customer-service/pom.xml services/customer-service/pom.xml
+COPY services/saving-service/pom.xml services/saving-service/pom.xml
+
+# Copy source code for common-core and the target microservice
+COPY libs/common-core/src libs/common-core/src
+COPY services/${SERVICE_NAME}/src services/${SERVICE_NAME}/src
+
+# Build only the target service and its reactor dependencies (-am builds common-core)
+RUN mvn -B -f services/pom.xml -pl ${SERVICE_NAME} -am clean package -DskipTests \
+    && cp services/${SERVICE_NAME}/target/${SERVICE_NAME}-*.jar /workspace/app.jar
+
+# Runtime Stage (Minimal JRE 21 + Non-root user)
+FROM eclipse-temurin:21-jre-alpine
+RUN addgroup -S spring && adduser -S spring -G spring \
+    && mkdir -p /var/lib/minibank/kyc-encrypted \
+    && chown -R spring:spring /var/lib/minibank
+
+WORKDIR /app
+COPY --from=builder /workspace/app.jar /app/app.jar
+
+USER spring:spring
+ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

@@ -111,8 +111,9 @@ export function generateRandomLivenessChallenges(): LivenessChallengeType[] {
 }
 
 export async function runVietnameseCccdOcr(imageDataUrl: string): Promise<OcrExtractedCccd> {
-  // Prefer Python PaddleOCR/RapidOCR service if running
-  const ocrUrl = process.env.NEXT_PUBLIC_OCR_URL || "http://localhost:8090/ocr/cccd";
+  // Route through Next.js / API Gateway (/api/v1/ocr/cccd -> ocr-service:8090/ocr/cccd)
+  // so port 8090 stays strictly internal inside the Kubernetes cluster
+  const ocrUrl = process.env.NEXT_PUBLIC_OCR_URL || "/api/v1/ocr/cccd";
   try {
     const res = await fetch(ocrUrl, {
       method: "POST",

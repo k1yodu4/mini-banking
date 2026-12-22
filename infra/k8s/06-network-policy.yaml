@@ -1,0 +1,37 @@
+# =============================================================================
+# ZERO-TRUST NETWORK POLICY
+# Khoa cung cac service noi bo (8081-8085, 8090): CHI cho phep Pod ben trong
+# namespace mini-bank (api-gateway va cac service noi bo) goi toi.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-internal-microservices
+  namespace: mini-bank
+spec:
+  podSelector:
+    matchLabels:
+      tier: internal
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api-gateway
+        - podSelector:
+            matchLabels:
+              tier: internal
+      ports:
+        - protocol: TCP
+          port: 8081
+        - protocol: TCP
+          port: 8082
+        - protocol: TCP
+          port: 8083
+        - protocol: TCP
+          port: 8084
+        - protocol: TCP
+          port: 8085
+        - protocol: TCP
+          port: 8090

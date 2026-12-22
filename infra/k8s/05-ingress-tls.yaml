@@ -1,0 +1,45 @@
+# =============================================================================
+# INGRESS & HTTPS (TLS)
+# Chi expose duy nhat frontend (3000) va api-gateway (8080) ra ngoai qua HTTPS.
+# Moi endpoint /api/v1/internal/** da bi GatewaySecurityFilter chan 403 cung.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mini-bank-ingress
+  namespace: mini-bank
+  annotations:
+    # --- Annotations cho NGINX Ingress Controller ---
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+
+    # --- Neu dung Traefik Ingress Controller, bo comment 2 dong duoi va doi ingressClassName: traefik ---
+    # traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - minibank.lab.local
+      secretName: minibank-tls-secret
+  rules:
+    - host: minibank.lab.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 3000

@@ -196,7 +196,9 @@ public class CustomerService {
         KycMediaAsset asset = mediaRepository.findByCustomerIdAndMediaType(customerId, normType)
                 .orElseThrow(() -> BusinessException.notFound("Không tìm thấy dữ liệu eKYC loại " + normType));
 
-        byte[] decrypted = encryptionService.decryptFromStore(asset.getEncryptedFilePath());
+        byte[] decrypted = (asset.getEncryptedData() != null && asset.getEncryptedData().length > 0)
+                ? encryptionService.decrypt(asset.getEncryptedData())
+                : encryptionService.decryptFromStore(asset.getEncryptedFilePath());
 
         auditClient.logAction(
                 "KYC_ENCRYPTED_MEDIA_VIEWED",
@@ -276,7 +278,7 @@ public class CustomerService {
         if (plainBytes.length == 0) {
             return;
         }
-        String encPath = encryptionService.encryptAndStore(customerId, mediaType, plainBytes);
+        byte[] encryptedBytes = encryptionService.encrypt(plainBytes);
         String checksum = encryptionService.sha256Hex(plainBytes);
 
         KycMediaAsset asset = mediaRepository.findByCustomerIdAndMediaType(customerId, mediaType)
@@ -285,7 +287,8 @@ public class CustomerService {
                         .mediaType(mediaType)
                         .build());
         asset.setContentType(contentType);
-        asset.setEncryptedFilePath(encPath);
+        asset.setEncryptedData(encryptedBytes);
+        asset.setEncryptedFilePath(null);
         asset.setEncryptionAlgorithm("AES-256-GCM");
         asset.setSha256Checksum(checksum);
         asset.setOriginalSizeBytes(plainBytes.length);

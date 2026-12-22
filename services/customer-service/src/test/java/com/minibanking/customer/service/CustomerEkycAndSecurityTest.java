@@ -107,13 +107,24 @@ class CustomerEkycAndSecurityTest {
         UUID custId = UUID.randomUUID();
         byte[] original = "FAKE-CCCD-JPEG-BINARY-PAYLOAD-2026".getBytes(StandardCharsets.UTF_8);
 
+        // 1. Direct DB byte[] round-trip & tamper detection
+        byte[] encryptedDbBytes = encryptionService.encrypt(original);
+        assertFalse(Arrays.equals(original, encryptedDbBytes), "Encrypted byte[] for PostgreSQL must be ciphertext");
+        byte[] decryptedDbBytes = encryptionService.decrypt(encryptedDbBytes);
+        assertArrayEquals(original, decryptedDbBytes);
+        assertEquals(encryptionService.sha256Hex(original), encryptionService.sha256Hex(decryptedDbBytes));
+
+        byte[] tamperedDb = Arrays.copyOf(encryptedDbBytes, encryptedDbBytes.length);
+        tamperedDb[tamperedDb.length - 1] ^= 0x01;
+        assertThrows(IllegalStateException.class, () -> encryptionService.decrypt(tamperedDb));
+
+        // 2. Legacy disk storage fallback still works safely
         String encPath = encryptionService.encryptAndStore(custId, "CCCD_FRONT", original);
         byte[] onDisk = Files.readAllBytes(Path.of(encPath));
         assertFalse(Arrays.equals(original, onDisk), "Stored file on disk must be encrypted ciphertext");
 
         byte[] decrypted = encryptionService.decryptFromStore(encPath);
         assertArrayEquals(original, decrypted);
-        assertEquals(encryptionService.sha256Hex(original), encryptionService.sha256Hex(decrypted));
 
         // Flip 1 bit in the ciphertext -> AES-GCM authentication tag MUST detect tampering and fail!
         onDisk[onDisk.length - 1] ^= 0x01;

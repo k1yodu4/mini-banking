@@ -31,8 +31,11 @@ public class KycMediaAsset {
     @Column(name = "content_type", nullable = false, length = 80)
     private String contentType;
 
-    @Column(name = "encrypted_file_path", nullable = false, length = 400)
+    @Column(name = "encrypted_file_path", nullable = true, length = 400)
     private String encryptedFilePath;
+
+    @Column(name = "encrypted_data", columnDefinition = "bytea")
+    private byte[] encryptedData;
 
     @Column(name = "encryption_algorithm", nullable = false, length = 30)
     private String encryptionAlgorithm; // AES-256-GCM

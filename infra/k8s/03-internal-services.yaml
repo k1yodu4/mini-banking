@@ -1,0 +1,460 @@
+# =============================================================================
+# CAC SERVICE NOI BO (8081 - 8085, 8090)
+# Toan bo dung Service type: ClusterIP -> CHI giao tiep ben trong cum K8s,
+# TUYET DOI KHONG mo ra Internet hay Ingress.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. AUDIT SERVICE (Port 8085 - Internal Only)
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-service
+  namespace: mini-bank
+  labels:
+    app: audit-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audit-service
+  template:
+    metadata:
+      labels:
+        app: audit-service
+        tier: internal
+    spec:
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: audit-service
+          image: harbor.lab.local/mini-bank/audit-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8085
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8085"
+            - name: DB_POOL_SIZE
+              value: "6"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8085
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8085
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-service
+  namespace: mini-bank
+spec:
+  type: ClusterIP
+  selector:
+    app: audit-service
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+
+---
+# -----------------------------------------------------------------------------
+# 2. CUSTOMER SERVICE (Port 8082 - Internal Only)
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-service
+  namespace: mini-bank
+  labels:
+    app: customer-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: customer-service
+  template:
+    metadata:
+      labels:
+        app: customer-service
+        tier: internal
+    spec:
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: customer-service
+          image: harbor.lab.local/mini-bank/customer-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8082"
+            - name: DB_POOL_SIZE
+              value: "6"
+          volumeMounts:
+            - name: kyc-encrypted-storage
+              mountPath: /var/lib/minibank/kyc-encrypted
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+      volumes:
+        # Neu cum K8s da cai NFS / Longhorn StorageClass, co the doi emptyDir sang persistentVolumeClaim
+        - name: kyc-encrypted-storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer-service
+  namespace: mini-bank
+spec:
+  type: ClusterIP
+  selector:
+    app: customer-service
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082
+
+---
+# -----------------------------------------------------------------------------
+# 3. CORE LEDGER SERVICE (Port 8083 - Internal Only)
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-ledger-service
+  namespace: mini-bank
+  labels:
+    app: core-ledger-service
+    tier: internal
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: core-ledger-service
+  template:
+    metadata:
+      labels:
+        app: core-ledger-service
+        tier: internal
+    spec:
+      imagePullSecrets:
+        - name: harbor-regcred
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: core-ledger-service
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: core-ledger-service
+          image: harbor.lab.local/mini-bank/core-ledger-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8083"
+            - name: DB_POOL_SIZE
+              value: "15"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8083
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8083
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "768Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-ledger-service
+  namespace: mini-bank
+spec:
+  type: ClusterIP
+  selector:
+    app: core-ledger-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083
+
+---
+# -----------------------------------------------------------------------------
+# 4. AUTH SERVICE (Port 8081 - Internal Only)
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-service
+  namespace: mini-bank
+  labels:
+    app: auth-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: auth-service
+  template:
+    metadata:
+      labels:
+        app: auth-service
+        tier: internal
+    spec:
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: auth-service
+          image: harbor.lab.local/mini-bank/auth-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8081"
+            - name: DB_POOL_SIZE
+              value: "8"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service
+  namespace: mini-bank
+spec:
+  type: ClusterIP
+  selector:
+    app: auth-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+
+---
+# -----------------------------------------------------------------------------
+# 5. SAVING SERVICE (Port 8084 - Internal Only)
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: saving-service
+  namespace: mini-bank
+  labels:
+    app: saving-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: saving-service
+  template:
+    metadata:
+      labels:
+        app: saving-service
+        tier: internal
+    spec:
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: saving-service
+          image: harbor.lab.local/mini-bank/saving-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8084
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8084"
+            - name: DB_POOL_SIZE
+              value: "6"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: saving-service
+  namespace: mini-bank
+spec:
+  type: ClusterIP
+  selector:
+    app: saving-service
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8084
+
+---
+# -----------------------------------------------------------------------------
+# 6. OCR SERVICE - FastAPI Python (Port 8090 - Internal Only)
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ocr-service
+  namespace: mini-bank
+  labels:
+    app: ocr-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ocr-service
+  template:
+    metadata:
+      labels:
+        app: ocr-service
+        tier: internal
+    spec:
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: ocr-service
+          image: harbor.lab.local/mini-bank/ocr-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1536Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ocr-service
+  namespace: mini-bank
+spec:
+  type: ClusterIP
+  selector:
+    app: ocr-service
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
