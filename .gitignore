@@ -27,3 +27,4 @@ logs/
 __pycache__/
 *.py[cod]
 *.tsbuildinfo
+infra/k8s/02-secrets.yaml
