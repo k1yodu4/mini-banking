@@ -11,6 +11,11 @@ import {
   formatVnd,
   newIdempotencyKey,
 } from "@/lib/api";
+import {
+  Beneficiary,
+  loadBeneficiaries,
+  upsertBeneficiary,
+} from "@/lib/beneficiaries";
 
 export default function TransferPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -24,6 +29,9 @@ export default function TransferPage() {
   const [lookupError, setLookupError] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
+  const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
+  const [saveBeneficiary, setSaveBeneficiary] = useState(false);
+  const [beneficiaryNickname, setBeneficiaryNickname] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey());
   const [otpOpen, setOtpOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -41,6 +49,14 @@ export default function TransferPage() {
 
   useEffect(() => {
     loadAccounts().catch(() => {});
+    setBeneficiaries(loadBeneficiaries());
+    if (typeof window !== "undefined") {
+      const toParam = new URLSearchParams(window.location.search).get("to");
+      if (toParam) {
+        setDestNumber(toParam);
+        handleLookupRecipient(toParam);
+      }
+    }
   }, []);
 
   async function handleLookupRecipient(num: string) {
@@ -104,10 +120,20 @@ export default function TransferPage() {
         }),
       });
       setReceipt(res);
+      if (saveBeneficiary && recipientInfo) {
+        const updatedList = upsertBeneficiary(
+          destNumber.trim(),
+          recipientInfo.accountName,
+          beneficiaryNickname
+        );
+        setBeneficiaries(updatedList);
+      }
       // Generate fresh Idempotency-Key for the next distinct transfer
       setIdempotencyKey(newIdempotencyKey());
       setAmount("");
       setDescription("");
+      setSaveBeneficiary(false);
+      setBeneficiaryNickname("");
       await loadAccounts();
     } catch (err: unknown) {
       // Keep the same Idempotency-Key on failure so safe network retry is guaranteed!
@@ -147,9 +173,30 @@ export default function TransferPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Số tài khoản người nhận
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Số tài khoản người nhận
+              </label>
+              {beneficiaries.length > 0 && (
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const num = e.target.value;
+                    if (!num) return;
+                    setDestNumber(num);
+                    handleLookupRecipient(num);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-blue-700 focus:outline-none"
+                >
+                  <option value="">Chọn từ danh sách thụ hưởng...</option>
+                  {beneficiaries.map((b) => (
+                    <option key={b.id} value={b.accountNumber}>
+                      {b.nickname}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <input
               type="text"
               required
@@ -209,6 +256,31 @@ export default function TransferPage() {
               placeholder="Chuyen tien thanh toan..."
               className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             />
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saveBeneficiary}
+                onChange={(e) => setSaveBeneficiary(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+              />
+              <span>Lưu người thụ hưởng vào danh sách</span>
+            </label>
+            {saveBeneficiary && (
+              <input
+                type="text"
+                value={beneficiaryNickname}
+                onChange={(e) => setBeneficiaryNickname(e.target.value)}
+                placeholder={
+                  recipientInfo
+                    ? `Tên gợi nhớ (mặc định: ${destNumber.trim()}/${recipientInfo.accountName})`
+                    : "Nhập tên gợi nhớ (tùy chọn)"
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+            )}
           </div>
 
           {error && (

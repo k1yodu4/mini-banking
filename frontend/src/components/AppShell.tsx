@@ -14,6 +14,7 @@ interface NavItem {
 const CUSTOMER_NAV: NavItem[] = [
   { href: "/dashboard", label: "Tổng quan & Tài khoản" },
   { href: "/transfer", label: "Chuyển tiền nội bộ" },
+  { href: "/beneficiaries", label: "Danh sách thụ hưởng" },
   { href: "/savings", label: "Tiết kiệm có kỳ hạn" },
   { href: "/statements", label: "Lịch sử & Xuất Sao kê" },
   { href: "/profile", label: "Hồ sơ  & Bảo mật " },
