@@ -315,6 +315,8 @@ spec:
               value: "8081"
             - name: JAVA_TOOL_OPTIONS
               value: "-XX:TieredStopAtLevel=1"
+            - name: MANAGEMENT_HEALTH_MAIL_ENABLED
+              value: "false"
             - name: DB_POOL_SIZE
               value: "8"
           readinessProbe:
