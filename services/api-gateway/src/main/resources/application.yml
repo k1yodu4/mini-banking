@@ -63,6 +63,14 @@ spring:
           filters:
             - RewritePath=/api/v1/ocr/(?<segment>.*), /ocr/$\{segment}
 
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+  internal:
+    secret: ${INTERNAL_SECRET}
+  services:
+    audit-url: ${AUDIT_SERVICE_URL:http://localhost:8085}
+
 # Actuator Hardening: only allow minimal health probe; disable gateway/env/heapdump/JMX
 management:
   endpoints:
