@@ -10,14 +10,20 @@ data:
   DB_NAME: "mini_banking"
   DB_USER: "postgres"
 
-  # DNS noi bo giua cac pod trong namespace mb (ClusterIP - khong mo ra ngoai)
-  AUTH_SERVICE_URL: "http://auth-service.mb.svc.cluster.local:8081"
-  CUSTOMER_SERVICE_URL: "http://customer-service.mb.svc.cluster.local:8082"
-  LEDGER_SERVICE_URL: "http://core-ledger-service.mb.svc.cluster.local:8083"
-  SAVING_SERVICE_URL: "http://saving-service.mb.svc.cluster.local:8084"
-  AUDIT_SERVICE_URL: "http://audit-service.mb.svc.cluster.local:8085"
-  OCR_SERVICE_URL: "http://ocr-service.mb.svc.cluster.local:8090"
-  API_GATEWAY_URL: "http://api-gateway.mb.svc.cluster.local:8080"
+  # DNS ngan cung namespace mini-bank -> 1 truy van CoreDNS duy nhat (tranh ndots:5)
+  AUTH_SERVICE_URL: "http://auth-service:8081"
+  CUSTOMER_SERVICE_URL: "http://customer-service:8082"
+  LEDGER_SERVICE_URL: "http://core-ledger-service:8083"
+  SAVING_SERVICE_URL: "http://saving-service:8084"
+  AUDIT_SERVICE_URL: "http://audit-service:8085"
+  OCR_SERVICE_URL: "http://ocr-service:8090"
+  API_GATEWAY_URL: "http://api-gateway:8080"
+
+  # Toi uu JVM & Spring Boot tren K8s (G1GC, giam pause, tat open-in-view, bat nen HTTP)
+  JAVA_OPTS: "-XX:+UseContainerSupport -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:MaxRAMPercentage=70.0 -XX:InitialRAMPercentage=50.0 -Djava.security.egd=file:/dev/./urandom"
+  SPRING_JPA_OPEN_IN_VIEW: "false"
+  SERVER_COMPRESSION_ENABLED: "true"
+  SERVER_COMPRESSION_MIN_RESPONSE_SIZE: "2048"
 
   # Domain HTTPS public qua Ingress
   CORS_ALLOWED_ORIGINS: "https://minibank.lab.local"

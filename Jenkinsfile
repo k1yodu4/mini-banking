@@ -15,9 +15,9 @@ pipeline {
     environment {
         HARBOR_REGISTRY           = 'harbor.lab.local'
         HARBOR_PROJECT            = 'mini-bank'
-        K8S_NAMESPACE             = 'mini-bank'
+        K8S_NAMESPACE             = 'mb'
         APP_DOMAIN                = 'minibank.lab.local'
-        API_GATEWAY_INTERNAL_URL  = 'http://api-gateway.mini-bank.svc.cluster.local:8080'
+        API_GATEWAY_INTERNAL_URL  = 'http://api-gateway:8080'
 
         // Configure these two Credential IDs in Jenkins -> Manage Credentials:
         // 1. harbor-credentials   (Kind: Username with password)

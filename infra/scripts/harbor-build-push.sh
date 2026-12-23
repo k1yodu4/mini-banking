@@ -14,7 +14,7 @@ set -euo pipefail
 TAG="${1:-1.0.0}"
 HARBOR_REGISTRY="${HARBOR_REGISTRY:-harbor.lab.local}"
 HARBOR_PROJECT="${HARBOR_PROJECT:-mini-bank}"
-API_GATEWAY_INTERNAL_URL="http://api-gateway.mini-bank.svc.cluster.local:8080"
+API_GATEWAY_INTERNAL_URL="http://api-gateway:8080"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"

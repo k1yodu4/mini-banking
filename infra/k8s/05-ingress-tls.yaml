@@ -15,6 +15,12 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-body-size: "30m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    # Toi uu hieu nang: tai su dung ket noi Keep-Alive toi frontend & api-gateway
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/proxy-buffering: "on"
+    nginx.ingress.kubernetes.io/upstream-keepalive-connections: "64"
+    nginx.ingress.kubernetes.io/upstream-keepalive-timeout: "60"
+    nginx.ingress.kubernetes.io/upstream-keepalive-requests: "1000"
 
     # --- Neu dung Traefik Ingress Controller, bo comment 2 dong duoi va doi ingressClassName: traefik ---
     # traefik.ingress.kubernetes.io/router.entrypoints: websecure

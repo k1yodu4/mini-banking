@@ -16,7 +16,7 @@ COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 # Internal K8s DNS for server-side Next.js rewrites (/api/* -> api-gateway:8080)
-ARG API_GATEWAY_URL=http://api-gateway.mini-bank.svc.cluster.local:8080
+ARG API_GATEWAY_URL=http://api-gateway:8080
 ENV API_GATEWAY_URL=${API_GATEWAY_URL}
 
 RUN npm run build

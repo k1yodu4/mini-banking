@@ -26,6 +26,10 @@ spec:
         app: api-gateway
         tier: edge
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       affinity:
@@ -51,8 +55,6 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8080"
-            - name: JAVA_TOOL_OPTIONS
-              value: "-XX:TieredStopAtLevel=1"
             - name: APP_JWT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -69,19 +71,25 @@ spec:
               port: 8080
             initialDelaySeconds: 20
             periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 20
           livenessProbe:
             httpGet:
               path: /actuator/health
               port: 8080
-            initialDelaySeconds: 40
+            initialDelaySeconds: 60
             periodSeconds: 20
           resources:
             requests:
               cpu: "200m"
-              memory: "256Mi"
+              memory: "384Mi"
             limits:
-              cpu: "500m"
-              memory: "512Mi"
+              memory: "768Mi"
 ---
 apiVersion: v1
 kind: Service
@@ -120,6 +128,10 @@ spec:
         app: frontend
         tier: edge
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       affinity:
@@ -161,11 +173,10 @@ spec:
             periodSeconds: 20
           resources:
             requests:
-              cpu: "100m"
-              memory: "128Mi"
+              cpu: "150m"
+              memory: "256Mi"
             limits:
-              cpu: "500m"
-              memory: "384Mi"
+              memory: "512Mi"
 ---
 apiVersion: v1
 kind: Service

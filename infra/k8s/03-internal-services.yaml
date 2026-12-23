@@ -26,6 +26,10 @@ spec:
         app: audit-service
         tier: internal
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       containers:
@@ -42,8 +46,6 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8085"
-            - name: JAVA_TOOL_OPTIONS
-              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "6"
           readinessProbe:
@@ -69,9 +71,8 @@ spec:
           resources:
             requests:
               cpu: "150m"
-              memory: "256Mi"
+              memory: "384Mi"
             limits:
-              cpu: "1500m"
               memory: "768Mi"
 ---
 apiVersion: v1
@@ -111,6 +112,10 @@ spec:
         app: customer-service
         tier: internal
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       containers:
@@ -127,8 +132,6 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8082"
-            - name: JAVA_TOOL_OPTIONS
-              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "6"
           volumeMounts:
@@ -157,9 +160,8 @@ spec:
           resources:
             requests:
               cpu: "150m"
-              memory: "256Mi"
+              memory: "384Mi"
             limits:
-              cpu: "1500m"
               memory: "768Mi"
       volumes:
         # Neu cum K8s da cai NFS / Longhorn StorageClass, co the doi emptyDir sang persistentVolumeClaim
@@ -203,6 +205,10 @@ spec:
         app: core-ledger-service
         tier: internal
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       affinity:
@@ -228,8 +234,6 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8083"
-            - name: JAVA_TOOL_OPTIONS
-              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "15"
           readinessProbe:
@@ -255,10 +259,9 @@ spec:
           resources:
             requests:
               cpu: "250m"
-              memory: "384Mi"
+              memory: "512Mi"
             limits:
-              cpu: "1000m"
-              memory: "768Mi"
+              memory: "1Gi"
 ---
 apiVersion: v1
 kind: Service
@@ -297,6 +300,10 @@ spec:
         app: auth-service
         tier: internal
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       containers:
@@ -313,8 +320,6 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8081"
-            - name: JAVA_TOOL_OPTIONS
-              value: "-XX:TieredStopAtLevel=1"
             - name: MANAGEMENT_HEALTH_MAIL_ENABLED
               value: "false"
             - name: DB_POOL_SIZE
@@ -341,10 +346,9 @@ spec:
             failureThreshold: 5
           resources:
             requests:
-              cpu: "150m"
-              memory: "256Mi"
+              cpu: "200m"
+              memory: "384Mi"
             limits:
-              cpu: "1500m"
               memory: "768Mi"
 ---
 apiVersion: v1
@@ -384,6 +388,10 @@ spec:
         app: saving-service
         tier: internal
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       containers:
@@ -400,8 +408,6 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8084"
-            - name: JAVA_TOOL_OPTIONS
-              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "6"
           readinessProbe:
@@ -427,9 +433,8 @@ spec:
           resources:
             requests:
               cpu: "150m"
-              memory: "256Mi"
+              memory: "384Mi"
             limits:
-              cpu: "1500m"
               memory: "768Mi"
 ---
 apiVersion: v1
@@ -469,6 +474,10 @@ spec:
         app: ocr-service
         tier: internal
     spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       imagePullSecrets:
         - name: harbor-regcred
       containers:
@@ -502,7 +511,7 @@ spec:
               cpu: "200m"
               memory: "512Mi"
             limits:
-              cpu: "1000m"
+              cpu: "2000m"
               memory: "1536Mi"
 ---
 apiVersion: v1
