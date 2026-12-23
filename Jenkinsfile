@@ -41,7 +41,7 @@ pipeline {
         stage('2. Automated Unit & Security Tests') {
             steps {
                 echo 'Running JUnit 5 business, double-entry ledger & OWASP security tests...'
-                sh 'mvn -B -f services/pom.xml test'
+                sh 'docker run --rm -v "$PWD":/workspace -v /root/.m2:/root/.m2 -w /workspace maven:3.9-eclipse-temurin-21 mvn -B -f services/pom.xml test'
             }
         }
 
