@@ -51,6 +51,16 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8080"
+            - name: APP_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mini-bank-secrets
+                  key: JWT_SECRET
+            - name: APP_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mini-bank-secrets
+                  key: INTERNAL_SECRET
           readinessProbe:
             httpGet:
               path: /actuator/health
