@@ -42,6 +42,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8085"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "6"
           readinessProbe:
@@ -125,6 +127,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8082"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "6"
           volumeMounts:
@@ -224,6 +228,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8083"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "15"
           readinessProbe:
@@ -307,6 +313,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8081"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "8"
           readinessProbe:
@@ -390,6 +398,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8084"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:TieredStopAtLevel=1"
             - name: DB_POOL_SIZE
               value: "6"
           readinessProbe:
