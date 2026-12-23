@@ -1,8 +1,8 @@
-# =============================================================================
+
 # INGRESS & HTTPS (TLS)
 # Chi expose duy nhat frontend (3000) va api-gateway (8080) ra ngoai qua HTTPS.
 # Moi endpoint /api/v1/internal/** da bi GatewaySecurityFilter chan 403 cung.
-# =============================================================================
+
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

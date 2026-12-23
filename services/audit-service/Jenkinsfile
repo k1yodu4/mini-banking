@@ -1,0 +1,132 @@
+// =============================================================================
+// Jenkins CI/CD Pipeline - AUDIT SERVICE (Port 8085 - Internal Service)
+// Jenkins Job -> Pipeline script from SCM -> Script Path: services/audit-service/Jenkinsfile
+// =============================================================================
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+        timeout(time: 20, unit: 'MINUTES')
+    }
+
+    parameters {
+        booleanParam(
+            name: 'FORCE_BUILD',
+            defaultValue: false,
+            description: 'Build & deploy ngay ca khi commit khong thay doi thu muc audit-service'
+        )
+    }
+
+    environment {
+        SERVICE_NAME              = 'audit-service'
+        MANIFEST_FILE             = 'infra/k8s/03-internal-services.yaml'
+        HARBOR_REGISTRY           = 'harbor.lab.local'
+        HARBOR_PROJECT            = 'mini-bank'
+        K8S_NAMESPACE             = 'mb'
+        HARBOR_CREDENTIALS_ID     = 'harbor-credentials'
+        KUBECONFIG_CREDENTIALS_ID = 'k8s-admin-kubeconfig'
+    }
+
+    stages {
+        stage('Checkout & Metadata') {
+            steps {
+                checkout scm
+                script {
+                    def shortCommit = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    env.IMAGE_TAG = "1.0.${env.BUILD_NUMBER}-${shortCommit}"
+                    echo "Service: ${SERVICE_NAME} | Tag: ${env.IMAGE_TAG}"
+                }
+            }
+        }
+
+        stage('Build, Push & Deploy audit-service') {
+            when {
+                anyOf {
+                    triggeredBy 'UserIdCause'
+                    expression { return env.BUILD_NUMBER == '1' || params.FORCE_BUILD }
+                    changeset 'services/audit-service/**'
+                    changeset 'libs/common-core/**'
+                    changeset 'services/pom.xml'
+                    changeset 'infra/docker/Dockerfile.spring'
+                }
+            }
+            stages {
+                stage('1. Unit & Security Tests') {
+                    steps {
+                        sh 'mvn -B -f services/pom.xml -pl ${SERVICE_NAME} -am test'
+                    }
+                }
+
+                stage('2. Build Docker Image') {
+                    steps {
+                        sh '''
+                            docker build \
+                                -f infra/docker/Dockerfile.spring \
+                                --build-arg SERVICE_NAME=${SERVICE_NAME} \
+                                -t ${SERVICE_NAME}:${IMAGE_TAG} \
+                                .
+                        '''
+                    }
+                }
+
+                stage('3. Tag & Push to Harbor') {
+                    steps {
+                        withCredentials([usernamePassword(
+                            credentialsId: "${HARBOR_CREDENTIALS_ID}",
+                            usernameVariable: 'HARBOR_USER',
+                            passwordVariable: 'HARBOR_PASS'
+                        )]) {
+                            sh '''
+                                echo "$HARBOR_PASS" | docker login ${HARBOR_REGISTRY} -u "$HARBOR_USER" --password-stdin
+
+                                docker tag ${SERVICE_NAME}:${IMAGE_TAG} ${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${SERVICE_NAME}:${IMAGE_TAG}
+                                docker push ${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${SERVICE_NAME}:${IMAGE_TAG}
+
+                                docker tag ${SERVICE_NAME}:${IMAGE_TAG} ${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${SERVICE_NAME}:latest
+                                docker push ${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${SERVICE_NAME}:latest
+                            '''
+                        }
+                    }
+                }
+
+                stage('4. Rolling Deploy to Kubernetes') {
+                    steps {
+                        withCredentials([file(
+                            credentialsId: "${KUBECONFIG_CREDENTIALS_ID}",
+                            variable: 'KUBECONFIG_FILE'
+                        )]) {
+                            sh '''
+                                export KUBECONFIG="$KUBECONFIG_FILE"
+
+                                if ! kubectl -n ${K8S_NAMESPACE} get deployment/${SERVICE_NAME} >/dev/null 2>&1; then
+                                    kubectl apply -f infra/k8s/00-namespace.yaml
+                                    kubectl apply -f infra/k8s/01-configmap.yaml
+                                    kubectl apply -f ${MANIFEST_FILE}
+                                fi
+
+                                kubectl -n ${K8S_NAMESPACE} set image deployment/${SERVICE_NAME} \
+                                    ${SERVICE_NAME}=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${SERVICE_NAME}:${IMAGE_TAG}
+
+                                kubectl -n ${K8S_NAMESPACE} rollout status deployment/${SERVICE_NAME} --timeout=240s
+                                kubectl -n ${K8S_NAMESPACE} get pods -l app=${SERVICE_NAME} -o wide
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout ${HARBOR_REGISTRY} || true'
+            sh 'docker image prune -f || true'
+        }
+        failure {
+            echo "Deploy ${SERVICE_NAME} that bai! Lenh rollback nhanh: kubectl -n ${K8S_NAMESPACE} rollout undo deployment/${SERVICE_NAME}"
+        }
+    }
+}
