@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-service
+  namespace: mb
+  labels:
+    app: customer-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: customer-service
+  template:
+    metadata:
+      labels:
+        app: customer-service
+        tier: internal
+    spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: customer-service
+          image: harbor.lab.local/mini-bank/customer-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8082"
+            - name: DB_POOL_SIZE
+              value: "6"
+          volumeMounts:
+            - name: kyc-encrypted-storage
+              mountPath: /var/lib/minibank/kyc-encrypted
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            failureThreshold: 20
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 120
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "384Mi"
+            limits:
+              memory: "768Mi"
+      volumes:
+        - name: kyc-encrypted-storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer-service
+  namespace: mb
+spec:
+  type: ClusterIP
+  selector:
+    app: customer-service
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082

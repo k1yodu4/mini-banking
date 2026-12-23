@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ocr-service
+  namespace: mb
+  labels:
+    app: ocr-service
+    tier: internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ocr-service
+  template:
+    metadata:
+      labels:
+        app: ocr-service
+        tier: internal
+    spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+      imagePullSecrets:
+        - name: harbor-regcred
+      containers:
+        - name: ocr-service
+          image: harbor.lab.local/mini-bank/ocr-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            failureThreshold: 20
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "1536Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ocr-service
+  namespace: mb
+spec:
+  type: ClusterIP
+  selector:
+    app: ocr-service
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090

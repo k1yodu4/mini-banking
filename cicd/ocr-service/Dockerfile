@@ -1,8 +1,5 @@
-# =============================================================================
 # Dockerfile for Python FastAPI CCCD OCR Service (Port 8090 - Internal Only)
 # Build context: services/ocr-service
-# =============================================================================
-
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -27,9 +24,7 @@ COPY main.py .
 RUN chown -R ocruser:ocruser /app
 
 USER ocruser
-# Pre-cache RapidOCR & VietOCR weights during build on Server Admin (non-fatal if offline)
 RUN python -c "from rapidocr_onnxruntime import RapidOCR; RapidOCR(); from vietocr.tool.config import Cfg; from vietocr.tool.predictor import Predictor; c = Cfg.load_config_from_name('vgg_transformer'); c['device']='cpu'; Predictor(c)" || true
 
 EXPOSE 8090
-
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8090"]

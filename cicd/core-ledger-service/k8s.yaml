@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-ledger-service
+  namespace: mb
+  labels:
+    app: core-ledger-service
+    tier: internal
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: core-ledger-service
+  template:
+    metadata:
+      labels:
+        app: core-ledger-service
+        tier: internal
+    spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+      imagePullSecrets:
+        - name: harbor-regcred
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: core-ledger-service
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: core-ledger-service
+          image: harbor.lab.local/mini-bank/core-ledger-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: mini-bank-config
+            - secretRef:
+                name: mini-bank-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8083"
+            - name: DB_POOL_SIZE
+              value: "15"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8083
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8083
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            failureThreshold: 20
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8083
+            initialDelaySeconds: 120
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              memory: "1Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-ledger-service
+  namespace: mb
+spec:
+  type: ClusterIP
+  selector:
+    app: core-ledger-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083
