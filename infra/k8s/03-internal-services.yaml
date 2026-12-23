@@ -71,8 +71,8 @@ spec:
               cpu: "150m"
               memory: "256Mi"
             limits:
-              cpu: "500m"
-              memory: "512Mi"
+              cpu: "1500m"
+              memory: "768Mi"
 ---
 apiVersion: v1
 kind: Service
@@ -159,8 +159,8 @@ spec:
               cpu: "150m"
               memory: "256Mi"
             limits:
-              cpu: "500m"
-              memory: "512Mi"
+              cpu: "1500m"
+              memory: "768Mi"
       volumes:
         # Neu cum K8s da cai NFS / Longhorn StorageClass, co the doi emptyDir sang persistentVolumeClaim
         - name: kyc-encrypted-storage
@@ -342,8 +342,8 @@ spec:
               cpu: "150m"
               memory: "256Mi"
             limits:
-              cpu: "500m"
-              memory: "512Mi"
+              cpu: "1500m"
+              memory: "768Mi"
 ---
 apiVersion: v1
 kind: Service
@@ -427,8 +427,8 @@ spec:
               cpu: "150m"
               memory: "256Mi"
             limits:
-              cpu: "500m"
-              memory: "512Mi"
+              cpu: "1500m"
+              memory: "768Mi"
 ---
 apiVersion: v1
 kind: Service
