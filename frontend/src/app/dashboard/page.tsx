@@ -203,7 +203,27 @@ export default function DashboardPage() {
       )}
 
       {/* Asset Overview (Tài sản - Donut Chart + 2 Cards) */}
-      {(() => {
+      {loading ? (
+        <div className="mt-6 grid grid-cols-1 gap-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:grid-cols-12 items-center animate-pulse">
+          <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
+            <div className="h-4 w-20 rounded bg-slate-200" />
+            <div className="flex justify-center">
+              <div className="h-44 w-44 rounded-full border-[18px] border-slate-200" />
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="h-14 w-[230px] rounded-xl bg-slate-200" />
+              <div className="space-y-2">
+                <div className="h-3 w-36 rounded bg-slate-200" />
+                <div className="h-3 w-36 rounded bg-slate-200" />
+              </div>
+            </div>
+          </div>
+          <div className="lg:col-span-6 space-y-4">
+            <div className="h-24 rounded-2xl bg-slate-200" />
+            <div className="h-24 rounded-2xl bg-slate-200" />
+          </div>
+        </div>
+      ) : (() => {
         const paymentCount = accounts.filter((a) => a.accountType === "PAYMENT").length;
         const savingCount = accounts.filter((a) => a.accountType === "SAVINGS").length;
         const totalAsset = paymentTotal + savingTotal;
