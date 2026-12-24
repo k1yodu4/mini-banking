@@ -54,7 +54,7 @@ pipeline {
             }
         }
 
-        stage('4. Rolling Deploy to Kubernetes') {
+        stage('4. Deploy to Kubernetes') {
             steps {
                 withCredentials([file(
                     credentialsId: "${KUBECONFIG_CREDENTIALS_ID}",
