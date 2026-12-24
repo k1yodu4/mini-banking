@@ -248,7 +248,10 @@ public class AuthService {
                     "LOGIN_FAILED", "USER", user.getId().toString(),
                     null, Map.of("failedAttempts", attempts),
                     "FAILURE", "Sai mật khẩu (lần " + attempts + ")");
-            throw BusinessException.unauthorized("Tên đăng nhập hoặc mật khẩu không chính xác");
+            int remaining = Math.max(0, maxFailedAttempts - attempts);
+            throw BusinessException.unauthorized(
+                    "Tên đăng nhập hoặc mật khẩu không chính xác. Bạn còn " + remaining
+                            + " lần thử trước khi tài khoản bị tạm khóa " + lockDurationMinutes + " phút.");
         }
 
         if (user.isTotpEnabled() && user.getTotpSecret() != null) {
