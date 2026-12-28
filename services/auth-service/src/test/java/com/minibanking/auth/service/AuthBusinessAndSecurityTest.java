@@ -48,6 +48,7 @@ class AuthBusinessAndSecurityTest {
     private RefreshTokenRepository refreshRepo;
     private BackupCodeRepository backupRepo;
     private EmailOtpService emailOtpService;
+    private SmsOtpService smsOtpService;
     private AuthService authService;
     private HttpServer stubLedgerServer;
 
@@ -168,6 +169,7 @@ class AuthBusinessAndSecurityTest {
 
         emailOtpService = new EmailOtpService();
         ReflectionTestUtils.setField(emailOtpService, "userRepository", userRepo);
+        smsOtpService = new SmsOtpService();
 
         // Lightweight local HTTP stub for core-ledger account-number resolution
         stubLedgerServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -193,7 +195,7 @@ class AuthBusinessAndSecurityTest {
 
         authService = new AuthService(
                 userRepo, refreshRepo, backupRepo, jwtUtil, noOpAudit,
-                emailOtpService, objectMapper, "http://127.0.0.1:0", ledgerBaseUrl, INTERNAL_SECRET
+                emailOtpService, smsOtpService, objectMapper, "http://127.0.0.1:0", ledgerBaseUrl, INTERNAL_SECRET
         );
         ReflectionTestUtils.setField(authService, "accessTtlSeconds", 1800L);
         ReflectionTestUtils.setField(authService, "refreshTtlSeconds", 604800L);
@@ -352,51 +354,44 @@ class AuthBusinessAndSecurityTest {
     }
 
     @Test
-    void emailOtpAndEkycRegistration_enforcesCooldownAttemptLimitEmailVerificationAndFaceScore() {
-        // Invalid email rejected
-        assertEquals("EMAIL_INVALID",
-                assertThrows(BusinessException.class, () -> emailOtpService.sendOtp("not-an-email")).getErrorCode());
+    void smsOtpAndPhoneRegistration_enforcesCooldownAttemptLimitAndPhoneVerification() {
+        // Invalid phone rejected
+        assertEquals("PHONE_INVALID",
+                assertThrows(BusinessException.class, () -> smsOtpService.sendOtp("12345")).getErrorCode());
 
-        String targetEmail = "newuser@gmail.com";
-        emailOtpService.sendOtp(targetEmail);
+        String targetPhone = "0979541020";
+        smsOtpService.sendOtp(targetPhone);
 
         // Immediate resend blocked by 60-second cooldown
         assertEquals("OTP_COOLDOWN",
-                assertThrows(BusinessException.class, () -> emailOtpService.sendOtp(targetEmail)).getErrorCode());
+                assertThrows(BusinessException.class, () -> smsOtpService.sendOtp(targetPhone)).getErrorCode());
 
-        // Registration before verifying email OTP is blocked
+        // Registration before verifying phone OTP is blocked
         RegisterEkycRequest reg = new RegisterEkycRequest();
         reg.setUsername("newuser1");
         reg.setPassword("Pass@123");
-        reg.setNationalId("001200099999");
-        reg.setFullName("Le Van Moi");
-        reg.setEmail(targetEmail);
-        reg.setFaceMatchScore(30.0);
-        reg.setLivenessActions("BLINK");
-        reg.setCccdFrontBase64("data:image/jpeg;base64,AA==");
-        reg.setLiveSelfieBase64("data:image/jpeg;base64,AA==");
+        reg.setFullName("newuser1");
+        reg.setPhone(targetPhone);
+        reg.setEmail("newuser@gmail.com");
 
-        assertEquals("EMAIL_NOT_VERIFIED",
+        assertEquals("PHONE_NOT_VERIFIED",
                 assertThrows(BusinessException.class, () -> authService.register(reg)).getErrorCode());
 
         // 5 wrong OTP attempts lock & purge the OTP entry
         for (int i = 1; i <= 4; i++) {
             assertEquals("OTP_MISMATCH",
-                    assertThrows(BusinessException.class, () -> emailOtpService.verifyOtp(targetEmail, "000000")).getErrorCode());
+                    assertThrows(BusinessException.class, () -> smsOtpService.verifyOtp(targetPhone, "000000")).getErrorCode());
         }
         assertEquals("OTP_LOCKED",
-                assertThrows(BusinessException.class, () -> emailOtpService.verifyOtp(targetEmail, "000000")).getErrorCode());
+                assertThrows(BusinessException.class, () -> smsOtpService.verifyOtp(targetPhone, "000000")).getErrorCode());
 
-        // Fresh OTP verified, but low faceMatchScore (< 45.0) is rejected with FACE_MISMATCH
-        String email2 = "newuser2@gmail.com";
-        emailOtpService.sendOtp(email2);
-        Map<String, ?> internalStore = (Map<String, ?>) ReflectionTestUtils.getField(emailOtpService, "otpStore");
-        Object entry = Objects.requireNonNull(internalStore).get(email2);
+        // Fresh OTP verified -> phone is marked verified
+        String phone2 = "0988123456";
+        smsOtpService.sendOtp(phone2);
+        Map<String, ?> internalStore = (Map<String, ?>) ReflectionTestUtils.getField(smsOtpService, "otpStore");
+        Object entry = Objects.requireNonNull(internalStore).get(phone2);
         String realCode = (String) ReflectionTestUtils.getField(entry, "code");
-        assertTrue(emailOtpService.verifyOtp(email2, realCode));
-
-        reg.setEmail(email2);
-        assertEquals("FACE_MISMATCH",
-                assertThrows(BusinessException.class, () -> authService.register(reg)).getErrorCode());
+        assertTrue(smsOtpService.verifyOtp(phone2, realCode));
+        assertTrue(smsOtpService.isPhoneVerified(phone2));
     }
 }

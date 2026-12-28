@@ -41,13 +41,13 @@ public final class AuthDtos {
         @Size(min = 6, max = 100, message = "Mật khẩu tối thiểu 6 ký tự")
         private String password;
 
-        @NotBlank(message = "Số CCCD/CMND không được để trống")
         @Pattern(regexp = "^$|\\d{9,12}", message = "Số CCCD/CMND phải gồm 9-12 chữ số")
         private String nationalId;
 
         @NotBlank(message = "Họ và tên không được để trống")
         private String fullName;
 
+        @Past(message = "Ngày sinh phải là ngày trong quá khứ")
         private LocalDate dateOfBirth;
 
         @Pattern(regexp = "^$|^[0-9+\\- ]{9,15}$", message = "Số điện thoại không hợp lệ")

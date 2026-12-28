@@ -17,12 +17,14 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
     List<Customer> findByUserIdIn(Collection<UUID> userIds);
     boolean existsByNationalId(String nationalId);
     boolean existsByNationalIdAndIdNot(String nationalId, UUID id);
+    boolean existsByPhone(String phone);
+    boolean existsByPhoneAndIdNot(String phone, UUID id);
 
     @Query("""
         SELECT c FROM Customer c
         WHERE (:keyword IS NULL OR :keyword = ''
                OR LOWER(c.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-               OR LOWER(c.nationalId) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(c.nationalId, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
                OR LOWER(c.customerCode) LIKE LOWER(CONCAT('%', :keyword, '%'))
                OR LOWER(COALESCE(c.phone, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
                OR LOWER(COALESCE(c.email, '')) LIKE LOWER(CONCAT('%', :keyword, '%')))

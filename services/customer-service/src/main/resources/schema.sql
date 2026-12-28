@@ -1,1 +1,2 @@
 CREATE SCHEMA IF NOT EXISTS customer;
+ALTER TABLE IF EXISTS customer.customers ALTER COLUMN national_id DROP NOT NULL;

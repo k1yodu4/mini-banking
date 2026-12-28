@@ -34,6 +34,14 @@ public class InternalCustomerController {
         return ApiResponse.ok(customerService.registerWithEncryptedEkyc(req));
     }
 
+    @GetMapping("/exists-phone")
+    public ApiResponse<Boolean> existsPhone(
+            @RequestHeader(name = "X-Internal-Secret", required = false) String secret,
+            @RequestParam(name = "phone") String phone) {
+        verifySecret(secret);
+        return ApiResponse.ok(customerService.existsByPhone(phone));
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<CustomerSummaryDto> getById(
             @RequestHeader(name = "X-Internal-Secret", required = false) String secret,

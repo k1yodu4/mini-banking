@@ -52,6 +52,7 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final AuditClient auditClient;
     private final EmailOtpService emailOtpService;
+    private final SmsOtpService smsOtpService;
     private final ObjectMapper objectMapper;
     private final RestClient customerClient;
     private final RestClient ledgerClient;
@@ -84,12 +85,14 @@ public class AuthService {
                        JwtUtil jwtUtil,
                        AuditClient auditClient,
                        EmailOtpService emailOtpService,
+                       SmsOtpService smsOtpService,
                        ObjectMapper objectMapper,
                        @Value("${app.services.customer-url:http://localhost:8082}") String customerUrl,
                        @Value("${app.services.ledger-url:http://localhost:8083}") String ledgerUrl,
                        @Value("${app.internal.secret}") String internalSecret) {
         this.userRepository = userRepository;
         this.emailOtpService = emailOtpService;
+        this.smsOtpService = smsOtpService;
         this.refreshTokenRepository = refreshTokenRepository;
         this.backupCodeRepository = backupCodeRepository;
         this.jwtUtil = jwtUtil;
@@ -127,8 +130,8 @@ public class AuthService {
                 && userRepository.existsByEmailIgnoreCase(req.getEmail().trim())) {
             throw BusinessException.conflict("EMAIL_EXISTS", "Gmail/Email này đã được đăng ký trong hệ thống");
         }
-        if (!emailOtpService.isEmailVerified(req.getEmail())) {
-            throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
+        if (!smsOtpService.isPhoneVerified(req.getPhone())) {
+            throw BusinessException.badRequest("PHONE_NOT_VERIFIED", "Vui lòng xác nhận mã OTP số điện thoại trước khi hoàn tất đăng ký");
         }
 
         // Phone OTP via eSMS is now the required verification step (CCCD/face eKYC disabled).
@@ -173,7 +176,7 @@ public class AuthService {
         );
 
         AuthTokenResponse tokenRes = issueTokenPair(user, createdCustomer, UUID.randomUUID());
-        emailOtpService.consumeVerification(req.getEmail());
+        smsOtpService.consumeVerification(req.getPhone());
         tokenRes.setOneTimeTotpSetup(OneTimeTotpSetupDto.builder()
                 .secret(secret)
                 .otpAuthUri(TotpUtil.buildOtpAuthUri("MiniBanking", user.getUsername(), secret))
@@ -715,8 +718,11 @@ public class AuthService {
     private CustomerSummaryDto createEncryptedCustomerProfile(UUID userId, RegisterEkycRequest req) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("userId", userId);
-        body.put("nationalId", req.getNationalId().trim());
-        body.put("fullName", req.getFullName().trim());
+        body.put("nationalId", req.getNationalId() != null ? req.getNationalId().trim() : null);
+        String resolvedName = (req.getFullName() != null && !req.getFullName().isBlank())
+                ? req.getFullName().trim()
+                : req.getUsername().trim();
+        body.put("fullName", resolvedName);
         body.put("dateOfBirth", req.getDateOfBirth());
         body.put("phone", req.getPhone());
         body.put("email", req.getEmail());

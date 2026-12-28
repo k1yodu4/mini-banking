@@ -44,7 +44,7 @@ public class SmsOtpService {
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
     private final RestClient restClient = RestClient.create();
 
-    @Value("${app.esms.api-url:http://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/}")
+    @Value("${app.esms.api-url:https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/}")
     private String esmsApiUrl;
 
     @Value("${app.esms.api-key:}")
@@ -58,6 +58,15 @@ public class SmsOtpService {
 
     @Value("${app.esms.sms-type:2}")
     private String smsType;
+
+    @Value("${app.esms.content-template:{OTP} la ma xac minh dang ky Baotrixemay cua ban}")
+    private String contentTemplate;
+
+    @Value("${app.services.customer-url:http://localhost:8082}")
+    private String customerUrl;
+
+    @Value("${app.internal.secret:}")
+    private String internalSecret;
 
     public String normalizePhone(String phone) {
         if (phone == null) return "";
@@ -74,6 +83,23 @@ public class SmsOtpService {
             throw BusinessException.badRequest("PHONE_INVALID",
                     "Số điện thoại không hợp lệ (cần gồm 10 chữ số, bắt đầu bằng 03/05/07/08/09).");
         }
+        if (internalSecret != null && !internalSecret.isBlank()) {
+            try {
+                String res = restClient.get()
+                        .uri(customerUrl + "/api/v1/internal/customers/exists-phone?phone=" + normalized)
+                        .header("X-Internal-Secret", internalSecret)
+                        .retrieve()
+                        .body(String.class);
+                if (res != null && res.contains("\"data\":true")) {
+                    throw BusinessException.conflict("DUPLICATE_PHONE",
+                            "Số điện thoại này đã được đăng ký cho một tài khoản khác.");
+                }
+            } catch (BusinessException be) {
+                throw be;
+            } catch (Exception e) {
+                log.debug("[ESMS-OTP] Bỏ qua kiểm tra trùng SĐT do không kết nối được customer-service: {}", e.getMessage());
+            }
+        }
         Instant now = Instant.now();
 
         OtpEntry existing = otpStore.get(normalized);
@@ -88,13 +114,16 @@ public class SmsOtpService {
 
         if (apiKey != null && !apiKey.isBlank() && secretKey != null && !secretKey.isBlank()) {
             try {
+                String messageContent = (contentTemplate != null && contentTemplate.contains("{OTP}"))
+                        ? contentTemplate.replace("{OTP}", code)
+                        : code + " la ma xac minh dang ky Baotrixemay cua ban";
                 Map<String, Object> payload = new HashMap<>();
-                payload.put("ApiKey", apiKey);
-                payload.put("SecretKey", secretKey);
+                payload.put("ApiKey", apiKey.trim());
+                payload.put("SecretKey", secretKey.trim());
                 payload.put("Phone", normalized);
-                payload.put("Content", "Ma xac thuc Mini-Banking cua ban la: " + code + ". Hieu luc trong " + OTP_TTL_MINUTES + " phut.");
-                payload.put("Brandname", brandname);
-                payload.put("SmsType", smsType);
+                payload.put("Content", messageContent);
+                payload.put("Brandname", brandname.trim());
+                payload.put("SmsType", smsType.trim());
                 payload.put("IsUnicode", "0");
 
                 String response = restClient.post()
@@ -105,6 +134,13 @@ public class SmsOtpService {
                         .body(String.class);
 
                 log.info("[ESMS-OTP] Đã gửi OTP tới {} | phản hồi eSMS: {}", normalized, response);
+                if (response != null && !response.contains("\"CodeResult\":\"100\"")) {
+                    otpStore.remove(normalized);
+                    throw BusinessException.badRequest("SMS_SEND_FAILED",
+                            "eSMS từ chối gửi tin: " + response);
+                }
+            } catch (BusinessException be) {
+                throw be;
             } catch (Exception e) {
                 otpStore.remove(normalized);
                 log.error("[ESMS-OTP] Lỗi gọi API eSMS tới {}: {}", normalized, e.getMessage());

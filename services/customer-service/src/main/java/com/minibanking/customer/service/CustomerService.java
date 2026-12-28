@@ -53,11 +53,20 @@ public class CustomerService {
         if (existingOpt.isPresent()) {
             Customer existing = existingOpt.get();
             Map<String, Object> oldSnap = snapshot(existing);
-            existing.setPhone(req.getPhone() != null ? req.getPhone().trim() : null);
+            String phone = (req.getPhone() != null && !req.getPhone().trim().isEmpty()) ? req.getPhone().trim() : null;
+            if (phone != null && customerRepository.existsByPhoneAndIdNot(phone, existing.getId())) {
+                throw BusinessException.conflict("DUPLICATE_PHONE", "Số điện thoại này đã được đăng ký cho một tài khoản khác");
+            }
+            if (req.getFullName() != null && !req.getFullName().isBlank()) {
+                existing.setFullName(req.getFullName().trim());
+            }
+            existing.setDateOfBirth(req.getDateOfBirth());
+            existing.setPhone(phone);
             existing.setEmail(req.getEmail() != null ? req.getEmail().trim() : null);
+            existing.setAddress(req.getAddress() != null ? req.getAddress().trim() : null);
             customerRepository.save(existing);
-            auditClient.logAction("UPDATE_CONTACT_INFO", "CUSTOMER", existing.getId().toString(),
-                    oldSnap, snapshot(existing), "Khách hàng cập nhật thông tin liên hệ (khóa định danh eKYC)");
+            auditClient.logAction("UPDATE_PROFILE", "CUSTOMER", existing.getId().toString(),
+                    oldSnap, snapshot(existing), "Khách hàng cập nhật thông tin hồ sơ cá nhân");
             return existing;
         }
         return upsertForUserId(principal.getUserId(), req);
@@ -129,10 +138,19 @@ public class CustomerService {
 
     @Transactional
     public CustomerSummaryDto registerWithEncryptedEkyc(InternalEkycRegisterRequest req) {
-        String cccd = req.getNationalId().trim();
-        if (customerRepository.existsByNationalId(cccd)) {
+        String cccd = (req.getNationalId() != null && !req.getNationalId().trim().isEmpty())
+                ? req.getNationalId().trim()
+                : null;
+        if (cccd != null && customerRepository.existsByNationalId(cccd)) {
             throw BusinessException.conflict("DUPLICATE_NATIONAL_ID",
                     "Số CCCD/CMND " + cccd + " đã được đăng ký cho một tài khoản khác");
+        }
+        String phone = (req.getPhone() != null && !req.getPhone().trim().isEmpty())
+                ? req.getPhone().trim()
+                : null;
+        if (phone != null && customerRepository.existsByPhone(phone)) {
+            throw BusinessException.conflict("DUPLICATE_PHONE",
+                    "Số điện thoại " + phone + " đã được đăng ký cho một tài khoản khác");
         }
         if (customerRepository.findByUserId(req.getUserId()).isPresent()) {
             throw BusinessException.conflict("DUPLICATE_CUSTOMER", "Hồ sơ khách hàng đã tồn tại cho người dùng này");
@@ -213,6 +231,13 @@ public class CustomerService {
     }
 
     // --- Internal Master Source-of-Truth Lookups (Issue 4) ---
+
+    public boolean existsByPhone(String phone) {
+        if (phone == null || phone.trim().isEmpty()) {
+            return false;
+        }
+        return customerRepository.existsByPhone(phone.trim());
+    }
 
     public Optional<CustomerSummaryDto> findSummaryById(UUID customerId) {
         return customerRepository.findById(customerId).map(this::toSummaryDto);
@@ -301,9 +326,17 @@ public class CustomerService {
             return updateExisting(existingOpt.get(), req);
         }
 
-        String cccd = req.getNationalId().trim();
-        if (customerRepository.existsByNationalId(cccd)) {
+        String cccd = (req.getNationalId() != null && !req.getNationalId().trim().isEmpty())
+                ? req.getNationalId().trim()
+                : null;
+        if (cccd != null && customerRepository.existsByNationalId(cccd)) {
             throw BusinessException.conflict("DUPLICATE_NATIONAL_ID", "Số CCCD/CMND này đã được đăng ký cho hồ sơ khác");
+        }
+        String phone = (req.getPhone() != null && !req.getPhone().trim().isEmpty())
+                ? req.getPhone().trim()
+                : null;
+        if (phone != null && customerRepository.existsByPhone(phone)) {
+            throw BusinessException.conflict("DUPLICATE_PHONE", "Số điện thoại này đã được đăng ký cho hồ sơ khác");
         }
 
         Customer created = Customer.builder()
@@ -324,9 +357,17 @@ public class CustomerService {
     }
 
     private Customer updateExisting(Customer existing, UpsertCustomerRequest req) {
-        String cccd = req.getNationalId().trim();
-        if (customerRepository.existsByNationalIdAndIdNot(cccd, existing.getId())) {
+        String cccd = (req.getNationalId() != null && !req.getNationalId().trim().isEmpty())
+                ? req.getNationalId().trim()
+                : null;
+        if (cccd != null && customerRepository.existsByNationalIdAndIdNot(cccd, existing.getId())) {
             throw BusinessException.conflict("DUPLICATE_NATIONAL_ID", "Số CCCD/CMND này đã thuộc về khách hàng khác");
+        }
+        String phone = (req.getPhone() != null && !req.getPhone().trim().isEmpty())
+                ? req.getPhone().trim()
+                : null;
+        if (phone != null && customerRepository.existsByPhoneAndIdNot(phone, existing.getId())) {
+            throw BusinessException.conflict("DUPLICATE_PHONE", "Số điện thoại này đã thuộc về khách hàng khác");
         }
 
         Map<String, Object> oldSnap = snapshot(existing);

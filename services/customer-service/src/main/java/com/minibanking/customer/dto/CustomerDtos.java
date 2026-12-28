@@ -3,6 +3,7 @@ package com.minibanking.customer.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Past;
 import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,13 +22,13 @@ public final class CustomerDtos {
     public static class UpsertCustomerRequest {
         private UUID userId;
 
-        @NotBlank(message = "Số CCCD/CMND không được để trống")
-        @Pattern(regexp = "\\d{9,12}", message = "Số CCCD/CMND phải gồm 9-12 chữ số")
+        @Pattern(regexp = "^$|\\d{9,12}", message = "Số CCCD/CMND phải gồm 9-12 chữ số")
         private String nationalId;
 
         @NotBlank(message = "Họ và tên không được để trống")
         private String fullName;
 
+        @Past(message = "Ngày sinh phải là ngày trong quá khứ")
         private LocalDate dateOfBirth;
 
         @Pattern(regexp = "^$|^[0-9+\\- ]{9,15}$", message = "Số điện thoại không hợp lệ")
@@ -47,12 +48,12 @@ public final class CustomerDtos {
         @NotNull
         private UUID userId;
 
-        @NotBlank
         private String nationalId;
 
         @NotBlank
         private String fullName;
 
+        @Past(message = "Ngày sinh phải là ngày trong quá khứ")
         private LocalDate dateOfBirth;
         private String phone;
         private String email;
