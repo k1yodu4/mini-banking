@@ -791,7 +791,7 @@ export default function LoginPage() {
                         });
                         setEmailOtpSent(true);
                         setEmailOtpVerified(false);
-                        setEmailOtpMsg("Đã gửi mã xác nhận qua eSMS (hiệu lực 5 phút). Kiểm tra log auth-service nếu chưa cấu hình ESMS_API_KEY.");
+                        setEmailOtpMsg("Đã gửi mã xác nhận qua eSMS (hiệu lực 5 phút).");
                       } catch (err) {
                         setError(err instanceof Error ? err.message : "Không thể gửi mã xác nhận qua eSMS");
                       } finally {
