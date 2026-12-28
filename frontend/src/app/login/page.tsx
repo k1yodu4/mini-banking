@@ -293,15 +293,11 @@ export default function LoginPage() {
     }
   }
 
-  function handleProceedToStep2(e: React.FormEvent) {
+  async function handleProceedToStep2(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!emailOtpVerified) {
-      setError("Vui lòng gửi và xác nhận mã OTP Gmail trước khi sang bước tiếp theo.");
-      return;
-    }
-    if (!cccdPreview || !cccdDescriptor) {
-      setError("Vui lòng tải lên ảnh mặt trước CCCD có chân dung rõ nét.");
+    if (!phone.trim()) {
+      setError("Vui lòng nhập số điện thoại và xác nhận mã OTP trước khi đăng ký.");
       return;
     }
     if (!/^\d{9,12}$/.test(nationalId.trim())) {
@@ -312,7 +308,34 @@ export default function LoginPage() {
       setError("Mật khẩu phải từ 6 ký tự trở lên.");
       return;
     }
-    setRegStep(2);
+    setLoading(true);
+    try {
+      const auth = await apiFetch<AuthTokenResponse>("/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          username: regUsername.trim(),
+          password: regPassword,
+          nationalId: nationalId.trim(),
+          fullName: fullName.trim(),
+          dateOfBirth: dateOfBirth || null,
+          phone: phone.trim(),
+          email: email.trim() || null,
+          address: address.trim() || null,
+          requestPaymentAccount: true,
+        }),
+      });
+      saveSession(auth);
+      if (auth.oneTimeTotpSetup) {
+        setOneTimeSetup(auth.oneTimeTotpSetup);
+        setRegStep(3);
+      } else {
+        router.push("/dashboard");
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Đăng ký thất bại");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function startLivenessCamera() {
@@ -699,8 +722,8 @@ export default function LoginPage() {
                 {loading
                   ? "Đang xử lý..."
                   : loginRequiresOtp
-                  ? "Xác nhận OTP & Đăng nhập"
-                  : "Đăng nhập vào hệ thống"}
+                    ? "Xác nhận OTP & Đăng nhập"
+                    : "Đăng nhập vào hệ thống"}
               </button>
             </form>
           </>
@@ -906,10 +929,10 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              disabled={ocrRunning || !cccdDescriptor}
+              disabled={loading}
               className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              Tiếp tục Bước 2: Xác thực Khuôn mặt & Đối chiếu CCCD →
+              {loading ? "Đang tạo tài khoản..." : "Hoàn tất Đăng ký"}
             </button>
           </form>
         )}

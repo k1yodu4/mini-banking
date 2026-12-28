@@ -131,12 +131,7 @@ public class AuthService {
             throw BusinessException.badRequest("EMAIL_NOT_VERIFIED", "Vui lòng xác nhận mã OTP Gmail trước khi hoàn tất đăng ký");
         }
 
-        // Issue 9: Verify face match score against CCCD portrait & active liveness challenges
-        if (req.getFaceMatchScore() == null || req.getFaceMatchScore() < minFaceMatchScore) {
-            throw BusinessException.badRequest("FACE_MISMATCH",
-                    String.format("Khuôn mặt trực tiếp không khớp với ảnh trên CCCD (Độ tương đồng %.1f%% < mức yêu cầu %.1f%%)",
-                            req.getFaceMatchScore() != null ? req.getFaceMatchScore() : 0.0, minFaceMatchScore));
-        }
+        // Phone OTP via eSMS is now the required verification step (CCCD/face eKYC disabled).
 
         UUID newUserId = UUID.randomUUID();
         CustomerSummaryDto createdCustomer = createEncryptedCustomerProfile(newUserId, req);

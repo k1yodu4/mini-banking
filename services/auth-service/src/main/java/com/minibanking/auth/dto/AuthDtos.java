@@ -58,19 +58,15 @@ public final class AuthDtos {
 
         private String address;
 
-        // eKYC Biometrics & Media (Issue 9)
-        @NotBlank(message = "Vui lòng tải lên ảnh mặt trước CCCD")
+        // eKYC Biometrics & Media (optional - phone OTP is now primary verification)
         private String cccdFrontBase64;
 
-        @NotBlank(message = "Vui lòng hoàn tất xác thực khuôn mặt trực tiếp")
         private String liveSelfieBase64;
 
         private String livenessVideoBase64;
 
-        @NotNull(message = "Thiếu điểm đối chiếu khuôn mặt với CCCD")
         private Double faceMatchScore;
 
-        @NotBlank(message = "Thiếu kết quả kiểm tra cử động khuôn mặt (Liveness)")
         private String livenessActions;
 
         private boolean requestPaymentAccount = true;
