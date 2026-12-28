@@ -300,10 +300,6 @@ export default function LoginPage() {
       setError("Vui lòng nhập số điện thoại và xác nhận mã OTP trước khi đăng ký.");
       return;
     }
-    if (!/^\d{9,12}$/.test(nationalId.trim())) {
-      setError("Số CCCD/CMND phải gồm từ 9 đến 12 chữ số.");
-      return;
-    }
     if (regPassword.length < 6) {
       setError("Mật khẩu phải từ 6 ký tự trở lên.");
       return;
@@ -315,18 +311,15 @@ export default function LoginPage() {
         body: JSON.stringify({
           username: regUsername.trim(),
           password: regPassword,
-          nationalId: nationalId.trim(),
-          fullName: fullName.trim(),
-          dateOfBirth: dateOfBirth || null,
+          fullName: regUsername.trim(),
           phone: phone.trim(),
           email: email.trim() || null,
-          address: address.trim() || null,
           requestPaymentAccount: true,
         }),
       });
       saveSession(auth);
       if (auth.oneTimeTotpSetup) {
-        setOneTimeSetup(auth.oneTimeTotpSetup);
+        setOneTimeTotp(auth.oneTimeTotpSetup);
         setRegStep(3);
       } else {
         router.push("/dashboard");
@@ -729,56 +722,16 @@ export default function LoginPage() {
           </>
         )}
 
-        {/* REGISTER STEP 1: CCCD OCR + FORM */}
+        {/* REGISTER STEP 1: PHONE OTP (eSMS) + FORM */}
         {mode === "register" && regStep === 1 && (
           <form onSubmit={handleProceedToStep2} className="mt-6 space-y-4">
-            <div className="rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-bold text-blue-950">
-                    Bước 1/3: Tải ảnh mặt trước CCCD để đọc OCR tự động
-                  </div>
-                  <div className="text-xs text-slate-600 mt-0.5">
-                    Hệ thống trích xuất ảnh chân dung gốc & tự điền thông tin để bạn kiểm tra lại.
-                  </div>
-                </div>
-                <label className="cursor-pointer rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">
-                  {ocrRunning ? "Đang đọc OCR..." : "Chọn ảnh CCCD"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleCccdUpload}
-                    className="hidden"
-                    disabled={ocrRunning}
-                  />
-                </label>
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-4">
+              <div className="text-sm font-bold text-blue-950">
+                Đăng ký Tài khoản mới
               </div>
-
-              {cccdPreview && (
-                <div className="mt-3 flex items-center gap-4">
-                  <img
-                    src={cccdPreview}
-                    alt="CCCD Preview"
-                    className="h-24 w-38 rounded-lg border border-slate-300 object-cover"
-                  />
-                  {cccdCroppedFace && (
-                    <div className="flex items-center gap-2">
-                      <img
-                        src={cccdCroppedFace}
-                        alt="CCCD Portrait"
-                        className="h-16 w-16 rounded-full border-2 border-emerald-500 object-cover"
-                      />
-                      <span className="text-xs font-semibold text-emerald-700">
-                        Chân dung CCCD hợp lệ
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {ocrNote && (
-                <div className="mt-2 text-xs font-medium text-blue-800">{ocrNote}</div>
-              )}
+              <div className="text-xs text-slate-600 mt-0.5">
+                Nhập thông tin cá nhân và xác minh số điện thoại bằng mã OTP qua eSMS để hoàn tất đăng ký.
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -808,73 +761,44 @@ export default function LoginPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Số CCCD / CMND (OCR) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  readOnly
-                  value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value.replace(/\D/g, ""))}
-                  placeholder=""
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-sm text-slate-600 cursor-not-allowed"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Họ và tên (OCR) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  readOnly
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="NGUYỄN VĂN A"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-600 cursor-not-allowed"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Ngày sinh (OCR)
-                </label>
-                <input
-                  type="date"
-                  readOnly
-                  value={dateOfBirth}
-                  onChange={(e) => setDateOfBirth(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-600 cursor-not-allowed"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Số điện thoại</label>
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="0901234567"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Gmail *</label>
+                <label className="block text-xs font-semibold text-slate-600">Số điện thoại (OTP eSMS) *</label>
                 <div className="mt-1 flex gap-2">
                   <input
-                    type="email"
+                    type="tel"
                     required
-                    value={email}
+                    value={phone}
                     onChange={(e) => {
-                      setEmail(e.target.value);
+                      setPhone(e.target.value);
                       setEmailOtpVerified(false);
                     }}
-                    placeholder="example@gmail.com"
+                    placeholder="0901234567"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                   <button
                     type="button"
-                    onClick={handleSendEmailOtp}
-                    disabled={emailOtpSending || !email.trim()}
+                    onClick={async () => {
+                      setError("");
+                      setEmailOtpMsg("");
+                      if (!phone.trim()) {
+                        setError("Vui lòng nhập số điện thoại trước khi gửi mã xác nhận.");
+                        return;
+                      }
+                      setEmailOtpSending(true);
+                      try {
+                        await apiFetch("/api/v1/auth/send-sms-otp", {
+                          method: "POST",
+                          body: JSON.stringify({ phone: phone.trim() }),
+                        });
+                        setEmailOtpSent(true);
+                        setEmailOtpVerified(false);
+                        setEmailOtpMsg("Đã gửi mã xác nhận qua eSMS (hiệu lực 5 phút). Kiểm tra log auth-service nếu chưa cấu hình ESMS_API_KEY.");
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Không thể gửi mã xác nhận qua eSMS");
+                      } finally {
+                        setEmailOtpSending(false);
+                      }
+                    }}
+                    disabled={emailOtpSending || !phone.trim()}
                     className="shrink-0 rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
                   >
                     {emailOtpSending ? "Đang gửi..." : "Gửi mã xác nhận"}
@@ -886,13 +810,34 @@ export default function LoginPage() {
                       type="text"
                       value={emailOtpCode}
                       onChange={(e) => setEmailOtpCode(e.target.value)}
-                      placeholder="Nhập mã xác nhận 6 số"
+                      placeholder="Nhập mã OTP 6 số"
                       disabled={emailOtpVerified}
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
                     />
                     <button
                       type="button"
-                      onClick={handleVerifyEmailOtp}
+                      onClick={async () => {
+                        setError("");
+                        setEmailOtpMsg("");
+                        if (!emailOtpCode.trim()) {
+                          setError("Vui lòng nhập mã xác nhận OTP.");
+                          return;
+                        }
+                        setEmailOtpVerifying(true);
+                        try {
+                          await apiFetch("/api/v1/auth/verify-sms-otp", {
+                            method: "POST",
+                            body: JSON.stringify({ phone: phone.trim(), code: emailOtpCode.trim() }),
+                          });
+                          setEmailOtpVerified(true);
+                          setEmailOtpMsg("✓ Số điện thoại đã được xác nhận thành công.");
+                        } catch (err) {
+                          setEmailOtpVerified(false);
+                          setError(err instanceof Error ? err.message : "Mã xác nhận không đúng hoặc đã hết hạn");
+                        } finally {
+                          setEmailOtpVerifying(false);
+                        }
+                      }}
                       disabled={emailOtpVerifying || emailOtpVerified || !emailOtpCode.trim()}
                       className="shrink-0 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
@@ -907,16 +852,13 @@ export default function LoginPage() {
                 )}
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Nơi thường trú (OCR)
-                </label>
+                <label className="block text-xs font-semibold text-slate-600">Email</label>
                 <input
-                  type="text"
-                  readOnly
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Địa chỉ trên CCCD"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-600 cursor-not-allowed"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="example@gmail.com"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
             </div>

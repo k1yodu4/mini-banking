@@ -42,7 +42,7 @@ public final class AuthDtos {
         private String password;
 
         @NotBlank(message = "Số CCCD/CMND không được để trống")
-        @Pattern(regexp = "\\d{9,12}", message = "Số CCCD/CMND phải gồm 9-12 chữ số")
+        @Pattern(regexp = "^$|\\d{9,12}", message = "Số CCCD/CMND phải gồm 9-12 chữ số")
         private String nationalId;
 
         @NotBlank(message = "Họ và tên không được để trống")

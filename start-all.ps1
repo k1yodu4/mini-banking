@@ -84,8 +84,7 @@ $ServiceDefs = @(
     @{ Name = "core-ledger-service"; Port = 8083; Dir = $ServicesDir; File = $MvnCmd;     Args = "-pl core-ledger-service spring-boot:run" },
     @{ Name = "auth-service";        Port = 8081; Dir = $ServicesDir; File = $MvnCmd;     Args = "-pl auth-service spring-boot:run" },
     @{ Name = "saving-service";      Port = 8084; Dir = $ServicesDir; File = $MvnCmd;     Args = "-pl saving-service spring-boot:run" },
-    @{ Name = "api-gateway";         Port = 8080; Dir = $ServicesDir; File = $MvnCmd;     Args = "-pl api-gateway spring-boot:run" },
-    @{ Name = "ocr-service";         Port = 8090; Dir = $OcrDir;      File = $UvicornCmd; Args = "main:app --host 0.0.0.0 --port 8090" }
+    @{ Name = "api-gateway";         Port = 8080; Dir = $ServicesDir; File = $MvnCmd;     Args = "-pl api-gateway spring-boot:run" }
 )
 
 if (-not $SkipFrontend) {
