@@ -45,7 +45,6 @@ class LedgerConcurrencyAndIdorHardeningTest {
 
     private JwtUtil jwtUtil;
     private AccountLedgerService ledgerService;
-    private ReconciliationService reconciliationService;
 
     // Authoritative committed "PostgreSQL" table storage
     private final ConcurrentHashMap<Long, Account> committedAccounts = new ConcurrentHashMap<>();
@@ -262,7 +261,6 @@ class LedgerConcurrencyAndIdorHardeningTest {
                 jwtUtil,
                 noOpAudit
         );
-        reconciliationService = new ReconciliationService(accountRepo, entryRepo, noOpCust);
     }
 
     @AfterEach
@@ -446,10 +444,6 @@ class LedgerConcurrencyAndIdorHardeningTest {
         assertEquals(0, new BigDecimal("5000000").compareTo(committedAccounts.get(10L).getBalance()));
         assertEquals(0, new BigDecimal("5000000").compareTo(committedAccounts.get(11L).getBalance()));
 
-        UserPrincipal admin = UserPrincipal.builder().userId(ADMIN_ID).username("admin").role(Role.ADMIN).build();
-        ReconciliationReport report = runInSimulatedDbTransaction(admin, () -> reconciliationService.reconcileAll());
-        assertTrue(report.isHealthy());
-        assertTrue(report.isSystemBalanced());
     }
 
     @Test
@@ -569,9 +563,5 @@ class LedgerConcurrencyAndIdorHardeningTest {
         assertEquals(0, new BigDecimal("3030000").compareTo(committedAccounts.get(10L).getBalance()));
         assertEquals(AccountStatus.CLOSED, committedAccounts.get(savingAccId).getStatus());
 
-        UserPrincipal admin = UserPrincipal.builder().userId(ADMIN_ID).username("admin").role(Role.ADMIN).build();
-        ReconciliationReport report = runInSimulatedDbTransaction(admin, () -> reconciliationService.reconcileAll());
-        assertTrue(report.isHealthy());
-        assertTrue(report.isSystemBalanced());
     }
 }

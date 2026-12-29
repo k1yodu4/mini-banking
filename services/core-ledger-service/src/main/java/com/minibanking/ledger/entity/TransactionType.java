@@ -6,6 +6,8 @@ public enum TransactionType {
     SAVING_DEPOSIT,
     SAVING_SETTLEMENT,
     TOP_UP,
+    MOBILE_TOPUP,
+    MOBILE_TOPUP_REFUND,
     ADJUSTMENT,
     REVERSAL // Preserved for legacy historical records only (Issue 8)
 }

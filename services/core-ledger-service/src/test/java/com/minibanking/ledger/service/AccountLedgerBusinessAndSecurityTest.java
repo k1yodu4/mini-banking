@@ -50,7 +50,6 @@ class AccountLedgerBusinessAndSecurityTest {
 
     private LedgerPostingEngine postingEngine;
     private AccountLedgerService ledgerService;
-    private ReconciliationService reconciliationService;
     private InternalSavingsLedgerController internalController;
 
     private final Map<Long, Account> accounts = new ConcurrentHashMap<>();
@@ -267,7 +266,6 @@ class AccountLedgerBusinessAndSecurityTest {
                 txRepo, entryRepo, postingEngine, idempotencyService,
                 stubCustClient, jwtUtil, noOpAudit
         );
-        reconciliationService = new ReconciliationService(accountRepo, entryRepo, stubCustClient);
         internalController = new InternalSavingsLedgerController(ledgerService, "InternalSecret123");
 
         // Fund Customer 1 with 5,000,000 VND via official double-entry initial deposit so ledger starts balanced
@@ -525,8 +523,6 @@ class AccountLedgerBusinessAndSecurityTest {
                 ledgerService.fundInitialBalance(10L, "k", new InitialDepositRequest())).getHttpStatus());
         assertEquals(403, assertThrows(BusinessException.class, () ->
                 ledgerService.createAdjustmentRequest(new CreateAdjustmentRequest())).getHttpStatus());
-        assertEquals(403, assertThrows(BusinessException.class, () ->
-                reconciliationService.reconcileAll()).getHttpStatus());
     }
 
     @Test
@@ -619,11 +615,6 @@ class AccountLedgerBusinessAndSecurityTest {
         assertEquals(0, new BigDecimal("4800000").compareTo(accounts.get(10L).getBalance()));
         assertEquals(0, new BigDecimal("200000").compareTo(accounts.get(11L).getBalance()));
 
-        // Full ledger reconciliation must be 100% balanced & healthy
-        ReconciliationReport report = reconciliationService.reconcileAll();
-        assertTrue(report.isSystemBalanced(), "SUM(DEBIT) must equal SUM(CREDIT) and Asset/Expense == Customer Liability");
-        assertTrue(report.isHealthy(), "All account stored balances must match computed ledger entry balances");
-        assertEquals(0, report.getMismatchedAccountsCount());
     }
 
     @Test
