@@ -105,7 +105,51 @@ public class AccountLedgerService {
     public AccountOpeningRequestDto internalCreateInitialRequest(InternalInitialAccountRequest req) {
         CustomerSummaryDto cust = customerClient.findByCustomerId(req.getCustomerId());
         AccountType type = req.getRequestedAccountType() != null ? req.getRequestedAccountType() : AccountType.PAYMENT;
-        return createPendingOpeningRequestInternal(req.getUserId(), cust, type);
+        UUID customerId = cust != null ? cust.getId() : req.getCustomerId();
+        if (customerId == null) {
+            throw BusinessException.badRequest("KYC_PROFILE_REQUIRED",
+                    "Vui lòng hoàn tất hồ sơ định danh khách hàng (KYC) trước khi mở tài khoản");
+        }
+
+        if (accountRepository.existsByCustomerIdAndAccountTypeAndStatusIn(
+                customerId, type, List.of(AccountStatus.ACTIVE, AccountStatus.FROZEN))) {
+            throw BusinessException.conflict("ACCOUNT_ALREADY_EXISTS", "Tài khoản đã tồn tại");
+        }
+
+        String holderName = cust != null && cust.getFullName() != null
+                ? normalizeAccountName(cust.getFullName())
+                : "CUSTOMER";
+
+        Account created = Account.builder()
+                .accountNumber(generateUniqueAccountNumber("1902"))
+                .userId(req.getUserId())
+                .customerId(customerId)
+                .accountName(holderName)
+                .accountType(type)
+                .normalBalance(NormalBalance.CREDIT)
+                .status(AccountStatus.ACTIVE)
+                .balance(BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP))
+                .currency("VND")
+                .build();
+        created = accountRepository.saveAndFlush(created);
+
+        AccountOpeningRequest entity = AccountOpeningRequest.builder()
+                .userId(req.getUserId())
+                .customerId(customerId)
+                .requestedAccountType(type)
+                .status("APPROVED")
+                .reviewedByUsername("AUTO_PHONE_OTP")
+                .reviewedAt(Instant.now())
+                .createdAccountId(created.getId())
+                .createdAccountNumber(created.getAccountNumber())
+                .build();
+        entity = requestRepository.saveAndFlush(entity);
+
+        AccountOpeningRequestDto dto = AccountOpeningRequestDto.from(entity, cust);
+        auditClient.logAction("ACCOUNT_AUTO_OPENED_OTP", "ACCOUNT", String.valueOf(created.getId()),
+                null, dto,
+                "Tự động mở và kích hoạt TK " + created.getAccountNumber() + " sau khi xác minh OTP điện thoại");
+        return dto;
     }
 
     private AccountOpeningRequestDto createPendingOpeningRequestInternal(
