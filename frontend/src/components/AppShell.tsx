@@ -27,7 +27,6 @@ const ADMIN_NAV: NavItem[] = [
   { href: "/admin/mobile-topups", label: "Nạp thẻ điện thoại", badge: "QUEUE" },
   { href: "/admin/accounts", label: "Quản lý Tài khoản & Vốn" },
   { href: "/admin/transactions", label: "Giao dịch & Điều chỉnh" },
-  { href: "/admin/customers", label: "Hồ sơ Khách hàng (eKYC)" },
   { href: "/admin/users", label: "Người dùng & Phân quyền" },
   { href: "/admin/audit-logs", label: "Nhật ký Hệ thống (Audit)" },
 ];
