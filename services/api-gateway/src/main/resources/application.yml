@@ -47,7 +47,7 @@ spring:
         - id: core-ledger-service
           uri: ${LEDGER_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/accounts/**, /api/v1/account-requests/**, /api/v1/transactions/**, /api/v1/adjustments/**, /api/v1/statements/**, /api/v1/topups/**, /api/v1/mobile-topups/**
+            - Path=/api/v1/accounts/**, /api/v1/account-requests/**, /api/v1/transactions/**, /api/v1/adjustments/**, /api/v1/statements/**, /api/v1/topups/**, /api/v1/mobile-topups/**, /api/v1/card-exchange/**, /api/v1/card-purchase/**
         - id: saving-service
           uri: ${SAVING_SERVICE_URL:http://localhost:8084}
           predicates:

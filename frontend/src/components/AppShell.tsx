@@ -13,6 +13,8 @@ interface NavItem {
 
 const CUSTOMER_NAV: NavItem[] = [
   { href: "/dashboard", label: "Tổng quan & Tài khoản" },
+  { href: "/topup", label: "Nạp tiền vào tài khoản" },
+  { href: "/mobile-topup", label: "Nạp thẻ điện thoại" },
   { href: "/transfer", label: "Chuyển tiền nội bộ" },
   { href: "/beneficiaries", label: "Danh sách thụ hưởng" },
   { href: "/savings", label: "Tiết kiệm có kỳ hạn" },
@@ -21,8 +23,8 @@ const CUSTOMER_NAV: NavItem[] = [
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { href: "/admin/account-requests", label: "Duyệt Mở Tài khoản", badge: "QUEUE" },
-  { href: "/admin/reconciliation", label: "Đối soát Sổ cái", badge: "ACID" },
+  { href: "/admin/topups", label: "Duyệt Nạp tiền", badge: "QUEUE" },
+  { href: "/admin/mobile-topups", label: "Nạp thẻ điện thoại", badge: "QUEUE" },
   { href: "/admin/accounts", label: "Quản lý Tài khoản & Vốn" },
   { href: "/admin/transactions", label: "Giao dịch & Điều chỉnh" },
   { href: "/admin/customers", label: "Hồ sơ Khách hàng (eKYC)" },
@@ -55,6 +57,7 @@ export default function AppShell({
   );
 
   useEffect(() => {
+    let cancelled = false;
     const stored = getStoredUser();
     if (!stored) {
       router.replace("/login");
@@ -64,8 +67,37 @@ export default function AppShell({
       router.replace("/dashboard");
       return;
     }
-    setUser(stored);
-    setReady(true);
+
+    // Check idle timeout immediately on page load/reopen
+    const lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || "0");
+    if (lastActivity > 0 && Date.now() - lastActivity >= IDLE_TIMEOUT_MS) {
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
+      clearSession();
+      router.replace("/login?reason=idle");
+      return;
+    }
+
+    // Always verify token with backend before showing protected pages
+    apiFetch<UserDto>("/api/v1/auth/me")
+      .then((me) => {
+        if (cancelled) return;
+        if (requireAdmin && me.role !== "ADMIN") {
+          router.replace("/dashboard");
+          return;
+        }
+        setUser(me);
+        setReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        localStorage.removeItem(LAST_ACTIVITY_KEY);
+        clearSession();
+        router.replace("/login");
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [router, requireAdmin]);
 
   async function performLogout(reason?: string) {
@@ -191,18 +223,57 @@ export default function AppShell({
 
             <div>
               <div className="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Ngân hàng Số
+                Ví điện tử
               </div>
               <div className="space-y-1">
                 <Link
                   href="/dashboard"
-                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    pathname === "/dashboard"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/dashboard"
                       ? "bg-blue-600 text-white shadow-sm"
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  }`}
+                    }`}
                 >
                   Tổng quan & Tài khoản
+                </Link>
+
+                <Link
+                  href="/topup"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/topup"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    }`}
+                >
+                  💳 Nạp tiền vào tài khoản
+                </Link>
+
+                <Link
+                  href="/mobile-topup"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/mobile-topup"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    }`}
+                >
+                  📱 Nạp thẻ điện thoại
+                </Link>
+
+                <Link
+                  href="/card-exchange"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/card-exchange"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    }`}
+                >
+                  🔄 Đổi thẻ cào
+                </Link>
+
+                <Link
+                  href="/buy-card"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/buy-card"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    }`}
+                >
+                  🎫 Mua mã thẻ
                 </Link>
 
                 {/* Collapsible Group: Chuyển tiền */}
@@ -210,11 +281,10 @@ export default function AppShell({
                   <button
                     type="button"
                     onClick={() => setOpenTransferMenu((v) => !v)}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                      pathname === "/transfer" || pathname === "/beneficiaries"
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/transfer" || pathname === "/beneficiaries"
                         ? "text-white bg-slate-800/80"
                         : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
+                      }`}
                   >
                     <span className="flex items-center gap-2">
                       <span>⇄</span>
@@ -228,21 +298,19 @@ export default function AppShell({
                     <div className="mt-1 ml-6 space-y-1 border-l border-slate-700 pl-3">
                       <Link
                         href="/transfer"
-                        className={`block rounded-lg px-2.5 py-2 text-sm transition ${
-                          pathname === "/transfer"
+                        className={`block rounded-lg px-2.5 py-2 text-sm transition ${pathname === "/transfer"
                             ? "bg-blue-600 text-white font-semibold"
                             : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                        }`}
+                          }`}
                       >
                         Chuyển tiền
                       </Link>
                       <Link
                         href="/beneficiaries"
-                        className={`block rounded-lg px-2.5 py-2 text-sm transition ${
-                          pathname === "/beneficiaries"
+                        className={`block rounded-lg px-2.5 py-2 text-sm transition ${pathname === "/beneficiaries"
                             ? "bg-blue-600 text-white font-semibold"
                             : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                        }`}
+                          }`}
                       >
                         Danh sách thụ hưởng
                       </Link>
@@ -255,11 +323,10 @@ export default function AppShell({
                   <button
                     type="button"
                     onClick={() => setOpenSavingsMenu((v) => !v)}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                      pathname === "/savings"
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/savings"
                         ? "text-white bg-slate-800/80"
                         : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
+                      }`}
                   >
                     <span className="flex items-center gap-2">
                       <span>🐷</span>
@@ -289,21 +356,19 @@ export default function AppShell({
 
                 <Link
                   href="/statements"
-                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    pathname === "/statements"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/statements"
                       ? "bg-blue-600 text-white shadow-sm"
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  }`}
+                    }`}
                 >
                   Lịch sử & Xuất Sao kê
                 </Link>
                 <Link
                   href="/profile"
-                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    pathname === "/profile"
+                  className={`block rounded-xl px-3 py-2.5 text-sm font-medium transition ${pathname === "/profile"
                       ? "bg-blue-600 text-white shadow-sm"
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  }`}
+                    }`}
                 >
                   Hồ sơ & Bảo mật
                 </Link>

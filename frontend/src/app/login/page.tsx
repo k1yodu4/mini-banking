@@ -296,22 +296,59 @@ export default function LoginPage() {
   async function handleProceedToStep2(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setEmailOtpMsg("");
     if (!phone.trim()) {
-      setError("Vui lòng nhập số điện thoại và xác nhận mã OTP trước khi đăng ký.");
+      setError("Vui lòng nhập số điện thoại.");
       return;
     }
     if (regPassword.length < 6) {
       setError("Mật khẩu phải từ 6 ký tự trở lên.");
       return;
     }
+    if (dateOfBirth && dateOfBirth >= new Date().toISOString().split("T")[0]) {
+      setError("Ngày sinh phải là ngày trong quá khứ.");
+      return;
+    }
     setLoading(true);
     try {
+      await apiFetch("/api/v1/auth/send-sms-otp", {
+        method: "POST",
+        body: JSON.stringify({ phone: phone.trim() }),
+      });
+      setEmailOtpSent(true);
+      setEmailOtpVerified(false);
+      setEmailOtpCode("");
+      setEmailOtpMsg(`Đã gửi mã OTP qua eSMS tới ${phone.trim()} (hiệu lực 5 phút).`);
+      setRegStep(2);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể gửi mã xác nhận qua eSMS");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifyOtpAndRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!emailOtpCode.trim()) {
+      setError("Vui lòng nhập mã xác nhận OTP.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await apiFetch("/api/v1/auth/verify-sms-otp", {
+        method: "POST",
+        body: JSON.stringify({ phone: phone.trim(), code: emailOtpCode.trim() }),
+      });
+      setEmailOtpVerified(true);
+
       const auth = await apiFetch<AuthTokenResponse>("/api/v1/auth/register", {
         method: "POST",
         body: JSON.stringify({
           username: regUsername.trim(),
           password: regPassword,
-          fullName: regUsername.trim(),
+          fullName: fullName.trim() || regUsername.trim(),
+          dateOfBirth: dateOfBirth || null,
           phone: phone.trim(),
           email: email.trim() || null,
           requestPaymentAccount: true,
@@ -320,12 +357,17 @@ export default function LoginPage() {
       saveSession(auth);
       if (auth.oneTimeTotpSetup) {
         setOneTimeTotp(auth.oneTimeTotpSetup);
+        const qr = await QRCode.toDataURL(auth.oneTimeTotpSetup.otpAuthUri, {
+          width: 210,
+          margin: 1,
+        });
+        setTotpQrUrl(qr);
         setRegStep(3);
       } else {
         router.push("/dashboard");
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Đăng ký thất bại");
+      setError(err instanceof Error ? err.message : "Xác nhận OTP hoặc đăng ký thất bại");
     } finally {
       setLoading(false);
     }
@@ -552,7 +594,7 @@ export default function LoginPage() {
           </div>
           <h1 className="mt-3 text-2xl font-bold text-slate-900">Mini-Banking Core</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Ngân hàng Số Sổ cái Ghi kép • Định danh eKYC & Bảo mật TOTP
+            Ví điện tử Sổ cái Ghi kép • Định danh eKYC & Bảo mật TOTP
           </p>
         </div>
 
@@ -761,95 +803,39 @@ export default function LoginPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600">Số điện thoại (OTP eSMS) *</label>
-                <div className="mt-1 flex gap-2">
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      setEmailOtpVerified(false);
-                    }}
-                    placeholder="0901234567"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setError("");
-                      setEmailOtpMsg("");
-                      if (!phone.trim()) {
-                        setError("Vui lòng nhập số điện thoại trước khi gửi mã xác nhận.");
-                        return;
-                      }
-                      setEmailOtpSending(true);
-                      try {
-                        await apiFetch("/api/v1/auth/send-sms-otp", {
-                          method: "POST",
-                          body: JSON.stringify({ phone: phone.trim() }),
-                        });
-                        setEmailOtpSent(true);
-                        setEmailOtpVerified(false);
-                        setEmailOtpMsg("Đã gửi mã xác nhận qua eSMS (hiệu lực 5 phút).");
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : "Không thể gửi mã xác nhận qua eSMS");
-                      } finally {
-                        setEmailOtpSending(false);
-                      }
-                    }}
-                    disabled={emailOtpSending || !phone.trim()}
-                    className="shrink-0 rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
-                  >
-                    {emailOtpSending ? "Đang gửi..." : "Gửi mã xác nhận"}
-                  </button>
-                </div>
-                {(emailOtpSent || emailOtpVerified) && (
-                  <div className="mt-2 flex gap-2">
-                    <input
-                      type="text"
-                      value={emailOtpCode}
-                      onChange={(e) => setEmailOtpCode(e.target.value)}
-                      placeholder="Nhập mã OTP 6 số"
-                      disabled={emailOtpVerified}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setError("");
-                        setEmailOtpMsg("");
-                        if (!emailOtpCode.trim()) {
-                          setError("Vui lòng nhập mã xác nhận OTP.");
-                          return;
-                        }
-                        setEmailOtpVerifying(true);
-                        try {
-                          await apiFetch("/api/v1/auth/verify-sms-otp", {
-                            method: "POST",
-                            body: JSON.stringify({ phone: phone.trim(), code: emailOtpCode.trim() }),
-                          });
-                          setEmailOtpVerified(true);
-                          setEmailOtpMsg("✓ Số điện thoại đã được xác nhận thành công.");
-                        } catch (err) {
-                          setEmailOtpVerified(false);
-                          setError(err instanceof Error ? err.message : "Mã xác nhận không đúng hoặc đã hết hạn");
-                        } finally {
-                          setEmailOtpVerifying(false);
-                        }
-                      }}
-                      disabled={emailOtpVerifying || emailOtpVerified || !emailOtpCode.trim()}
-                      className="shrink-0 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                    >
-                      {emailOtpVerified ? "Đã xác nhận" : emailOtpVerifying ? "Đang kiểm tra..." : "Xác nhận"}
-                    </button>
-                  </div>
-                )}
-                {emailOtpMsg && (
-                  <p className={`mt-1 text-xs ${emailOtpVerified ? "text-emerald-700 font-medium" : "text-blue-700"}`}>
-                    {emailOtpMsg}
-                  </p>
-                )}
+                <label className="block text-xs font-semibold text-slate-600">Họ và tên *</label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Nguyễn Văn A"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Ngày sinh</label>
+                <input
+                  type="date"
+                  max={new Date().toISOString().split("T")[0]}
+                  value={dateOfBirth}
+                  onChange={(e) => setDateOfBirth(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Số điện thoại *</label>
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    setEmailOtpVerified(false);
+                  }}
+                  placeholder="0901234567"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600">Email</label>
@@ -874,13 +860,98 @@ export default function LoginPage() {
               disabled={loading}
               className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? "Đang tạo tài khoản..." : "Hoàn tất Đăng ký"}
+              {loading ? "Đang gửi mã OTP..." : "Đăng ký"}
             </button>
           </form>
         )}
 
-        {/* REGISTER STEP 2: WEBCAM ACTIVE LIVENESS + FACE MATCH */}
+        {/* REGISTER STEP 2: SMS OTP VERIFICATION */}
         {mode === "register" && regStep === 2 && (
+          <form onSubmit={handleVerifyOtpAndRegister} className="mt-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Xác minh Số điện thoại (OTP eSMS)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Nhập mã OTP 6 số đã được gửi tới số điện thoại <strong>{phone}</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRegStep(1);
+                  setError("");
+                }}
+                className="text-xs font-semibold text-slate-600 hover:underline"
+              >
+                ← Quay lại
+              </button>
+            </div>
+
+            {emailOtpMsg && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-sm text-blue-800">
+                {emailOtpMsg}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600">Mã xác nhận OTP (6 số) *</label>
+              <div className="mt-1 flex gap-2">
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={6}
+                  value={emailOtpCode}
+                  onChange={(e) => setEmailOtpCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="Nhập 6 chữ số OTP"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center font-mono text-lg font-bold tracking-[0.2em] text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={emailOtpSending}
+                  onClick={async () => {
+                    setError("");
+                    setEmailOtpMsg("");
+                    setEmailOtpSending(true);
+                    try {
+                      await apiFetch("/api/v1/auth/send-sms-otp", {
+                        method: "POST",
+                        body: JSON.stringify({ phone: phone.trim() }),
+                      });
+                      setEmailOtpMsg(`Đã gửi lại mã OTP tới ${phone.trim()} (hiệu lực 5 phút).`);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Không thể gửi lại mã OTP");
+                    } finally {
+                      setEmailOtpSending(false);
+                    }
+                  }}
+                  className="shrink-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {emailOtpSending ? "Đang gửi..." : "Gửi lại mã"}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || emailOtpCode.trim().length < 6}
+              className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {loading ? "Đang xác nhận & Tạo tài khoản..." : "Xác nhận OTP & Hoàn tất Đăng ký"}
+            </button>
+          </form>
+        )}
+
+        {/* OLD STEP 2 REMOVED */}
+        {false && (
           <div className="mt-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -1117,7 +1188,7 @@ export default function LoginPage() {
                   onClick={() => router.push("/dashboard")}
                   className="w-full rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800"
                 >
-                  Tôi đã lưu Mã dự phòng — Vào Ngân hàng Số →
+                  Tôi đã lưu Mã dự phòng  →
                 </button>
               </div>
             )}

@@ -104,6 +104,28 @@ public class LedgerDatabaseHardeningInitializer implements ApplicationRunner {
             log.warn("Note backfilling idempotency_records.status: {}", e.getMessage());
         }
 
+        // 6. Mark historical failed/cancelled mobile top-up debit transactions as FAILED
+        try {
+            jdbcTemplate.execute("""
+                UPDATE ledger.transactions t
+                SET status = 'FAILED'
+                FROM ledger.mobile_top_up_orders o
+                WHERE o.debit_transaction_id = t.id
+                  AND o.status IN ('FAILED', 'CANCELLED')
+                  AND t.status = 'SUCCESS';
+                """);
+            jdbcTemplate.execute("""
+                UPDATE ledger.transactions t
+                SET status = 'FAILED'
+                FROM ledger.card_purchase_orders c
+                WHERE c.debit_transaction_id = t.id
+                  AND c.status = 'FAILED'
+                  AND t.status = 'SUCCESS';
+                """);
+        } catch (Exception e) {
+            log.warn("Note backfilling failed mobile top-up transaction statuses: {}", e.getMessage());
+        }
+
         log.info("Installed PostgreSQL append-only trigger & unique account constraints (NFR 2.1 & Issue 2)");
     }
 }

@@ -52,7 +52,7 @@ public class NappayTopUpClient {
     @Value("${app.nappay.proxy-url:}")
     private String proxyUrl;
 
-    private HttpClient getHttpClient() {
+    public HttpClient getHttpClient() {
         HttpClient client = this.httpClient;
         if (client != null) {
             return client;

@@ -7,6 +7,7 @@ import com.minibanking.common.security.UserPrincipal;
 import com.minibanking.ledger.dto.MobileTopUpDtos.*;
 import com.minibanking.ledger.entity.*;
 import com.minibanking.ledger.repository.AccountRepository;
+import com.minibanking.ledger.repository.TransactionRepository;
 import com.minibanking.ledger.repository.MobileTopUpOrderRepository;
 import com.minibanking.ledger.service.LedgerPostingEngine.PostingLeg;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,6 +33,7 @@ public class MobileTopUpService {
 
     private final MobileTopUpOrderRepository orderRepository;
     private final AccountRepository accountRepository;
+    private final TransactionRepository transactionRepository;
     private final LedgerPostingEngine postingEngine;
     private final MobileTopUpProviderClient providerClient;
     private final NappayTopUpClient nappayClient;
@@ -46,6 +48,7 @@ public class MobileTopUpService {
 
     public MobileTopUpService(MobileTopUpOrderRepository orderRepository,
                               AccountRepository accountRepository,
+                              TransactionRepository transactionRepository,
                               LedgerPostingEngine postingEngine,
                               MobileTopUpProviderClient providerClient,
                               NappayTopUpClient nappayClient,
@@ -53,6 +56,7 @@ public class MobileTopUpService {
                               AuditClient auditClient) {
         this.orderRepository = orderRepository;
         this.accountRepository = accountRepository;
+        this.transactionRepository = transactionRepository;
         this.postingEngine = postingEngine;
         this.providerClient = providerClient;
         this.nappayClient = nappayClient;
@@ -504,6 +508,12 @@ public class MobileTopUpService {
         );
         order.setRefunded(true);
         order.setRefundTransactionId(posted.transaction().getId());
+        if (order.getDebitTransactionId() != null) {
+            transactionRepository.findById(order.getDebitTransactionId()).ifPresent(debitTx -> {
+                debitTx.setStatus(TransactionStatus.FAILED);
+                transactionRepository.save(debitTx);
+            });
+        }
     }
 
     private String generateOrderCode() {

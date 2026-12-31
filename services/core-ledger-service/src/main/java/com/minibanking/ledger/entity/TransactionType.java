@@ -8,6 +8,9 @@ public enum TransactionType {
     TOP_UP,
     MOBILE_TOPUP,
     MOBILE_TOPUP_REFUND,
+    CARD_EXCHANGE,
+    CARD_PURCHASE,
+    CARD_PURCHASE_REFUND,
     ADJUSTMENT,
     REVERSAL // Preserved for legacy historical records only (Issue 8)
 }
